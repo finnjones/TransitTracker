@@ -177,6 +177,55 @@ jobs:
           gh release create "android-${TT_VERSION_CODE}" "$apk" \
             --target "$GITHUB_SHA" --title "TransitTracker ${name}" --notes-file notes.md
 
+  # Version tags (v1.0.0, ...): the Google Play build as a signed Android App Bundle, kept as the
+  # `play-bundle` artifact to upload in the Play Console (docs/play-store-release.md). Signed with
+  # the same key as the GitHub releases, which Play uses as the upload key (Play App Signing holds
+  # the key phones see). The version name is the tag without its "v"; the version code is the run
+  # number, so every bundle is newer than the one before.
+  android-play:
+    name: Google Play bundle
+    needs: [android-tests, android-build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Signing key
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::No ANDROID_KEYSTORE_BASE64 secret: Google Play needs a signed bundle. See docs/play-store-release.md."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > androidApp/google-services.json; fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build signed bundle
+        env:
+          TT_SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
+          TT_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TT_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TT_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export TT_VERSION_NAME="${GITHUB_REF_NAME#v}"
+          ./gradlew $GRADLE_FLAGS :androidApp:bundlePlayRelease
+          cp androidApp/build/outputs/bundle/playRelease/androidApp-play-release.aab "transittracker-${TT_VERSION_NAME}.aab"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: play-bundle
+          path: transittracker-*.aab
+          if-no-files-found: error
+          retention-days: 90
+
   image-check:
     name: Build image (no push)
     # No `needs`: the Dockerfile compiles the server itself, so this runs alongside the tests.

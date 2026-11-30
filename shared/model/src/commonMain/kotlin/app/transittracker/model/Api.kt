@@ -37,6 +37,12 @@ object ApiPaths {
     const val SHAPE = "/v1/shapes/{shapeId}"
     /** PUT /v1/device */
     const val DEVICE = "/v1/device"
+    /**
+     * DELETE /v1/account: deletes the caller's account on the server: every device joined with the
+     * same signed-in account (only the calling device for one joined with an invite code), with
+     * their push tokens, watches and notification history. 204 when done.
+     */
+    const val ACCOUNT = "/v1/account"
     /** GET /v1/watches */
     const val WATCHES = "/v1/watches"
     /** PUT|DELETE /v1/watches/{id} */

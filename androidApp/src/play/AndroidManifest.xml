@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play build: Play installs and updates the app, so the in-app updater's permissions
+     and receivers are removed (Play policy forbids an app from Play updating itself any other
+     way, and REQUEST_INSTALL_PACKAGES is a restricted permission there). BuildConfig.UPDATE_REPO
+     is blank in this flavour, so the updater is never created and CHECK FOR UPDATES is hidden. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+
+    <application>
+        <receiver android:name=".UpdateStatusReceiver" tools:node="remove" />
+        <receiver android:name=".AppReplacedReceiver" tools:node="remove" />
+    </application>
+</manifest>

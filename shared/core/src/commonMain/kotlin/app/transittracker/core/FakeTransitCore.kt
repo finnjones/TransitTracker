@@ -130,6 +130,11 @@ class FakeTransitCore(
         joinedState.value = false
     }
 
+    override suspend fun deleteAccount(): Boolean {
+        joinedState.value = false
+        return true
+    }
+
     override suspend fun updatePushToken(token: String) {
         pushTokens.update { it + token }
     }

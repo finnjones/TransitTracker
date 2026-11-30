@@ -145,6 +145,17 @@ fun Application.transitTrackerApi(deps: ApiDependencies) {
                 io { deps.devices.update(call.device.deviceId, update) }
                 call.respond(HttpStatusCode.NoContent)
             }
+            delete(ApiPaths.ACCOUNT) {
+                io {
+                    // Watches go through the watch engine first, so it forgets them and stops
+                    // keeping their feeds warm at once; then the rows go.
+                    for (id in deps.devices.accountDeviceIds(call.device.deviceId)) {
+                        deps.watches.list(id).forEach { deps.watches.delete(id, it.id) }
+                    }
+                    deps.devices.deleteAccount(call.device.deviceId)
+                }
+                call.respond(HttpStatusCode.NoContent)
+            }
             get(ApiPaths.WATCHES) {
                 call.rateLimit(deps.limits.watches, call.device.deviceId)
                 val watches = io { deps.watches.list(call.device.deviceId) }

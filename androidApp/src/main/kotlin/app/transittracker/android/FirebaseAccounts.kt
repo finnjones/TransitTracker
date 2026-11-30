@@ -19,7 +19,10 @@ import app.transittracker.ui.platform.SignInResult
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
@@ -81,35 +84,90 @@ internal class FirebaseAccountService(
         runCatching { CredentialManager.create(app).clearCredentialState(ClearCredentialStateRequest()) }
     }
 
+    override suspend fun confirmIdentity(): SignInResult {
+        val user = auth.currentUser ?: return SignInResult.Failed("Sign in first.")
+        return try {
+            val credential = when (val google = googleCredential()) {
+                is CredentialResult.Got -> google.credential
+                is CredentialResult.Ended -> return google.result
+            }
+            // Fails unless the Google account chosen is the one signed in; deleting afterwards
+            // then counts as a recent sign-in for Firebase.
+            user.reauthenticate(credential).await()
+            val token = user.getIdToken(true).await().token
+                ?: return SignInResult.Failed("Sign-in didn't work. Try again.")
+            SignInResult.Success(user.toAccount(), token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthException) {
+            Log.w(TAG, "Confirming the account failed", e)
+            SignInResult.Failed("Choose ${user.email ?: "the account you signed in with"} and try again.")
+        } catch (e: Exception) {
+            Log.w(TAG, "Confirming the account failed", e)
+            SignInResult.Failed("That didn't work. Check your connection and try again.")
+        }
+    }
+
+    override suspend fun deleteAccount(): String? {
+        val user = auth.currentUser ?: return null
+        return try {
+            cloud.deleteAll(user.uid)
+            user.delete().await()
+            signOut()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseAuthRecentLoginRequiredException) {
+            "Confirm your account again, then delete it."
+        } catch (e: Exception) {
+            Log.w(TAG, "Deleting the account failed", e)
+            "The account couldn't be deleted. Check your connection and try again."
+        }
+    }
+
     private sealed interface GoogleResult {
         data class Done(val user: FirebaseUser) : GoogleResult
         data class Ended(val result: SignInResult) : GoogleResult
     }
 
+    private sealed interface CredentialResult {
+        data class Got(val credential: AuthCredential) : CredentialResult
+        data class Ended(val result: SignInResult) : CredentialResult
+    }
+
     private suspend fun signInWithGoogle(): GoogleResult {
+        val credential = when (val google = googleCredential()) {
+            is CredentialResult.Got -> google.credential
+            is CredentialResult.Ended -> return GoogleResult.Ended(google.result)
+        }
+        val user = auth.signInWithCredential(credential).await().user
+            ?: return GoogleResult.Ended(SignInResult.Failed("Sign-in didn't work. Try again."))
+        return GoogleResult.Done(user)
+    }
+
+    /** The Google account sheet (Credential Manager), as a Firebase credential. */
+    private suspend fun googleCredential(): CredentialResult {
         val clientId = webClientId()
-            ?: return GoogleResult.Ended(SignInResult.Failed("Google sign-in is not set up for this build of the app yet."))
-        val window = activity() ?: return GoogleResult.Ended(SignInResult.Failed("Open the app and try again."))
+            ?: return CredentialResult.Ended(SignInResult.Failed("Google sign-in is not set up for this build of the app yet."))
+        val window = activity() ?: return CredentialResult.Ended(SignInResult.Failed("Open the app and try again."))
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(GetSignInWithGoogleOption.Builder(clientId).build())
             .build()
         val credential = try {
             CredentialManager.create(window).getCredential(window, request).credential
         } catch (e: GetCredentialCancellationException) {
-            return GoogleResult.Ended(SignInResult.Cancelled)
+            return CredentialResult.Ended(SignInResult.Cancelled)
         } catch (e: NoCredentialException) {
-            return GoogleResult.Ended(SignInResult.Failed("There is no Google account on this phone. Add one in the phone's settings."))
+            return CredentialResult.Ended(SignInResult.Failed("There is no Google account on this phone. Add one in the phone's settings."))
         } catch (e: GetCredentialException) {
             Log.w(TAG, "Credential Manager failed", e)
-            return GoogleResult.Ended(SignInResult.Failed("Google sign-in didn't work. Try again."))
+            return CredentialResult.Ended(SignInResult.Failed("Google sign-in didn't work. Try again."))
         }
         if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-            return GoogleResult.Ended(SignInResult.Failed("Google sign-in didn't work. Try again."))
+            return CredentialResult.Ended(SignInResult.Failed("Google sign-in didn't work. Try again."))
         }
         val google = GoogleIdTokenCredential.createFrom(credential.data)
-        val user = auth.signInWithCredential(GoogleAuthProvider.getCredential(google.idToken, null)).await().user
-            ?: return GoogleResult.Ended(SignInResult.Failed("Sign-in didn't work. Try again."))
-        return GoogleResult.Done(user)
+        return CredentialResult.Got(GoogleAuthProvider.getCredential(google.idToken, null))
     }
 
     /** The OAuth web client id from google-services.json, or null when Google sign-in is not enabled there. */
@@ -175,6 +233,15 @@ internal class CloudKeyValueStore(private val local: KeyValueStore) : KeyValueSt
             }
         }
         return changed
+    }
+
+    /** Deletes every saved-data document of [uid] in Firestore (DELETE ACCOUNT); throws when it cannot. */
+    suspend fun deleteAll(uid: String) {
+        val documents = prefs(uid).get().await().documents
+        if (documents.isEmpty()) return
+        val batch = firestore.batch()
+        documents.forEach { batch.delete(it.reference) }
+        batch.commit().await()
     }
 
     private fun prefs(uid: String) = firestore.collection("users").document(uid).collection("prefs")

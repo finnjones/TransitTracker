@@ -211,6 +211,18 @@ class DefaultTransitCore internal constructor(
         tokenLoaded.value = true
     }
 
+    override suspend fun deleteAccount(): Boolean {
+        if (kv.get(KvKeys.DEVICE_TOKEN) == null) return false
+        val done = when (val result = api.deleteAccount()) {
+            is ApiResult.Success -> true
+            // The token is already unknown to the server (revoked, pruned or deleted before).
+            is ApiResult.HttpFailure -> result.status == 401
+            else -> false
+        }
+        if (done) signOut()
+        return done
+    }
+
     private suspend fun join(request: JoinRequest): JoinResult {
         val result = api.join(request)
         return when (result) {

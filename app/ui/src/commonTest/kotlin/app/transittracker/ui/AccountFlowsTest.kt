@@ -129,6 +129,46 @@ class AccountFlowsTest {
     }
 
     @Test
+    fun deleteAccountConfirmsTheAccountThenDeletesAndReturnsToOnboarding() = runTest {
+        val accounts = FakeAccountService(account = sam)
+        val deps = AppDeps.fake(platform = FakePlatformServices(accounts = accounts))
+        val h = SettingsStateHolder(deps.core, deps.settings, deps.places, deps.platform, SampleData.clock, backgroundScope, TimeZone.of("Australia/Sydney"))
+        h.state.first { it.loaded }
+
+        // KEEP IT closes the dialog and deletes nothing.
+        h.askDeleteAccount()
+        runCurrent()
+        assertTrue(h.state.value.confirmDeleteAccount)
+        h.cancelDeleteAccount()
+        runCurrent()
+        assertFalse(h.state.value.confirmDeleteAccount)
+
+        // Closing the confirm sheet stops before anything is deleted.
+        accounts.confirmResult = SignInResult.Cancelled
+        h.askDeleteAccount()
+        h.deleteAccount()
+        runCurrent()
+        assertEquals(0, accounts.deletions)
+        assertTrue(deps.core.joined.first())
+
+        // A wrong account says so.
+        accounts.confirmResult = SignInResult.Failed("Choose sam@example.com and try again.")
+        h.deleteAccount()
+        runCurrent()
+        assertEquals("Choose sam@example.com and try again.", h.state.value.accountMessage)
+        assertEquals(0, accounts.deletions)
+
+        accounts.confirmResult = success("fresh")
+        h.deleteAccount()
+        runCurrent()
+        assertEquals(1, accounts.deletions)
+        assertNull(h.state.value.account)
+        assertNull(h.state.value.accountMessage)
+        assertFalse(h.state.value.confirmDeleteAccount)
+        assertFalse(deps.core.joined.first())
+    }
+
+    @Test
     fun settingsSignInKeepsTheJoinAndReloadsRestoredTrips() = runTest {
         val accounts = FakeAccountService(nextResult = success("t", restored = true))
         val deps = AppDeps.fake(platform = FakePlatformServices(accounts = accounts))

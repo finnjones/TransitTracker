@@ -28,14 +28,22 @@ class RateLimiter(
 
     /** Suspends until a call is allowed. */
     suspend fun acquire() {
-        val waitNanos = synchronized(lock) {
-            val now = nanoTime()
-            val tat = if (theoreticalArrival == Long.MIN_VALUE) now else maxOf(theoreticalArrival, now)
-            val allowedAt = tat - toleranceNanos
-            theoreticalArrival = tat + intervalNanos
-            allowedAt - now
-        }
+        val waitNanos = reserve(Long.MAX_VALUE) ?: return
         if (waitNanos > 0) delay((waitNanos + 999_999) / 1_000_000)
+    }
+
+    /**
+     * Reserves the next slot and returns how long to wait for it (nanoseconds, 0 or more), or
+     * null, reserving nothing, when that wait would be longer than [maxWaitNanos]. The caller
+     * then waits that long itself.
+     */
+    fun reserve(maxWaitNanos: Long): Long? = synchronized(lock) {
+        val now = nanoTime()
+        val tat = if (theoreticalArrival == Long.MIN_VALUE) now else maxOf(theoreticalArrival, now)
+        val wait = (tat - toleranceNanos - now).coerceAtLeast(0)
+        if (wait > maxWaitNanos) return@synchronized null
+        theoreticalArrival = tat + intervalNanos
+        wait
     }
 }
 
@@ -70,10 +78,21 @@ class DailyCallBudget(
             return count >= budget
         }
 
-    /** Records one call and returns true, or returns false (recording nothing) if the budget is used up. */
+    /** True while fewer than [limit] (at most the budget) calls have been made today. */
     @Synchronized
-    fun tryConsume(): Boolean {
+    fun hasRoom(limit: Int = budget): Boolean {
         rollover()
+        return count < minOf(limit, budget)
+    }
+
+    /**
+     * Records one call and returns true, or returns false (recording nothing) if the budget is used
+     * up, or [limit] calls (a lower bound for less important calls) have been made today.
+     */
+    @Synchronized
+    fun tryConsume(limit: Int = budget): Boolean {
+        rollover()
+        if (count >= limit && limit < budget) return false
         if (count >= budget) {
             if (!exhaustedLogged) {
                 log.warn("Daily TfNSW call budget of {} reached for {}; serving cached data until Sydney midnight", budget, day)
@@ -150,6 +169,27 @@ class BackoffPolicy(
     }
 }
 
+/** How much a TfNSW call matters when the day's budget runs low. */
+enum class CallPriority {
+    /** Journey planning, and feeds kept fresh for watches (push alerts): may use the whole budget. */
+    ESSENTIAL,
+
+    /** Live data for phones looking at a screen: stops short of the reserve ([TfnswQuota.screenLimit]). */
+    SCREEN,
+}
+
+/** The answer of [TfnswQuota.take]. */
+enum class Grant {
+    /** Go ahead: the call is counted and its per-second slot has come. */
+    GRANTED,
+
+    /** Today's budget (or, for [CallPriority.SCREEN], the part of it outside the reserve) is used up. */
+    BUDGET_USED,
+
+    /** So many calls are queued that this one would wait longer than allowed; nothing was taken. */
+    BUSY,
+}
+
 /**
  * The TfNSW quota of one API key, shared by every caller on the server (live feeds and the journey
  * planner): TfNSW counts calls per key across all endpoints, so there is exactly one [budget] and
@@ -161,15 +201,41 @@ class TfnswQuota(
     val rateLimiter: RateLimiter,
     /** Today's limit, for status output. */
     val dailyBudget: Int,
+    /** Calls kept for [CallPriority.ESSENTIAL] callers (see [ServerConfig.reservedCalls]). */
+    val reservedCalls: Int = 0,
+    private val clock: WallClock? = null,
 ) {
     /**
-     * Takes one call from today's budget, then waits for a per-second slot. Returns false (taking
-     * nothing and not waiting) when the budget is used up.
+     * Takes one call from today's budget and waits for its per-second slot. [CallPriority.SCREEN]
+     * calls stop at [screenLimit]. A call that would queue for longer than [maxWaitMs] behind
+     * others is refused as [Grant.BUSY] at once, taking nothing, so callers can serve what they
+     * have (live data) or say "try again" (planning) instead of hanging.
      */
-    suspend fun acquire(): Boolean {
-        if (!budget.tryConsume()) return false
-        rateLimiter.acquire()
-        return true
+    suspend fun take(priority: CallPriority = CallPriority.ESSENTIAL, maxWaitMs: Long = MAX_QUEUE_WAIT_MS): Grant {
+        val limit = if (priority == CallPriority.SCREEN) screenLimit() else dailyBudget
+        if (!budget.hasRoom(limit)) {
+            if (budget.exhausted) budget.tryConsume() // logs "budget reached" once
+            return Grant.BUDGET_USED
+        }
+        val waitNanos = rateLimiter.reserve(maxWaitMs * 1_000_000) ?: return Grant.BUSY
+        // Another caller may have taken the last call meanwhile; the reserved slot then goes unused.
+        if (!budget.tryConsume(limit)) return Grant.BUDGET_USED
+        if (waitNanos > 0) delay((waitNanos + 999_999) / 1_000_000)
+        return Grant.GRANTED
+    }
+
+    /** [take] for one-off callers (tt-admin): true when granted. */
+    suspend fun acquire(): Boolean = take() == Grant.GRANTED
+
+    /**
+     * How many calls today screen fetches may use: the budget less the part of [reservedCalls]
+     * still needed for the rest of the Sydney day (all of it at midnight, none at the end).
+     */
+    fun screenLimit(): Int {
+        if (reservedCalls <= 0 || clock == null) return dailyBudget
+        val local = java.time.Instant.ofEpochMilli(clock.nowMillis()).atZone(SYDNEY)
+        val dayFraction = local.toLocalTime().toSecondOfDay() / 86_400.0
+        return dailyBudget - (reservedCalls * (1 - dayFraction)).toInt()
     }
 
     /** Calls made today (Australia/Sydney) by every caller. */
@@ -181,6 +247,11 @@ class TfnswQuota(
     companion object {
         /** File in [ServerConfig.dataDir] holding today's TfNSW call count (all endpoints). */
         const val CALL_COUNTER_FILE: String = "live-calls-today.txt"
+
+        /** Longest a call may queue for its per-second slot before it is refused as [Grant.BUSY]. */
+        const val MAX_QUEUE_WAIT_MS: Long = 10_000
+
+        private val SYDNEY: java.time.ZoneId = java.time.ZoneId.of("Australia/Sydney")
 
         /**
          * The per-second limiter for TfNSW: evenly spaced calls, no burst. TfNSW's gateway enforces
@@ -199,6 +270,8 @@ class TfnswQuota(
             budget = DailyCallBudget(config.dailyCallBudget, config.dataDir.resolve(CALL_COUNTER_FILE), clock),
             rateLimiter = rateLimiter,
             dailyBudget = config.dailyCallBudget,
+            reservedCalls = config.reservedCalls.coerceIn(0, config.dailyCallBudget),
+            clock = clock,
         )
     }
 }

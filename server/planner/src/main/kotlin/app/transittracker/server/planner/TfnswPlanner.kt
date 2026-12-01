@@ -12,6 +12,8 @@ import app.transittracker.model.PlanTimeKind
 import app.transittracker.model.Timetable
 import app.transittracker.model.WallClock
 import app.transittracker.server.live.BackoffPolicy
+import app.transittracker.server.live.CallPriority
+import app.transittracker.server.live.Grant
 import app.transittracker.server.live.TfnswQuota
 import app.transittracker.server.spi.ApiException
 import app.transittracker.server.spi.Planner
@@ -226,8 +228,12 @@ class TfnswPlanner(
         if (!fetcher.configured) throw unavailable("Journey planning is not set up on this server")
         val now = clock.nowMillis()
         backoffUntilMs?.let { if (now < it) throw unavailable("Transport for NSW is limiting requests; try again in a few minutes") }
-        if (fetcher.isRemote && quota != null && !quota.acquire()) {
-            throw unavailable("Today's journey planning quota is used up; it resets at midnight")
+        if (fetcher.isRemote && quota != null) {
+            when (quota.take(CallPriority.ESSENTIAL)) {
+                Grant.GRANTED -> Unit
+                Grant.BUDGET_USED -> throw unavailable("Today's journey planning quota is used up; it resets at midnight")
+                Grant.BUSY -> throw unavailable("Journey planning is busy right now; try again in a moment")
+            }
         }
         if (fetcher.isRemote) upstreamCalls.incrementAndGet()
         val started = System.nanoTime()

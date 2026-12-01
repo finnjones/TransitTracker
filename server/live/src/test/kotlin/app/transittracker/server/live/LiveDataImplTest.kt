@@ -197,16 +197,20 @@ class LiveDataImplTest {
         assertEquals(mapOf("T1-A" to true, "T1-B" to false), first.trips.associate { it.tripId to it.stale })
         assertFalse(first.feeds.single().stale)
 
-        // The feed starts failing: after 2x the minimum age the cached data is served marked stale.
+        // The feed starts failing: within 2x the minimum age (30 s on screen) the cached data is
+        // still fresh; after it, it is served marked stale.
         published.remove(TRAINS.id to FeedKind.TRIP_UPDATES)
         advanceTimeBy(31_000)
         val failing = live.realtime(setOf("T1"))
         assertEquals(2, fetcher.calls(TRAINS, FeedKind.TRIP_UPDATES))
-        assertTrue(failing.feeds.single().stale)
         assertFalse(failing.feeds.single().ok)
-        assertEquals(listOf(true, true), failing.trips.map { it.stale })
-        assertTrue(live.cachedTrip("T1-B", DAY)!!.stale.not(), "WATCH staleness allows 60 s")
+        assertFalse(failing.feeds.single().stale)
+        assertEquals(listOf(true, false), failing.trips.map { it.stale })
+        assertFalse(live.cachedTrip("T1-B", DAY)!!.stale)
         advanceTimeBy(30_000)
+        val later = live.realtime(setOf("T1"))
+        assertTrue(later.feeds.single().stale)
+        assertEquals(listOf(true, true), later.trips.map { it.stale })
         assertTrue(live.cachedTrip("T1-B", DAY)!!.stale)
     }
 
@@ -220,7 +224,7 @@ class LiveDataImplTest {
         val live = live(fetcher)
         live.realtime(setOf("T1"))
         delay = 300
-        advanceTimeBy(16_000)
+        advanceTimeBy(31_000)
         val second = live.realtime(setOf("T1"))
         assertEquals(2, fetcher.calls(TRAINS, FeedKind.TRIP_UPDATES))
         assertEquals(60, second.trips.single().stops.first { it.stopSequence == 2 }.departureDelayS)

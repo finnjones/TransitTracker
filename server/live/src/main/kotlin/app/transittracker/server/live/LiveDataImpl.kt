@@ -85,6 +85,9 @@ class LiveDataImpl(
     }
 
     private val tripData = ConcurrentHashMap<String, TripData>()
+
+    /** Route ids each feed has reported (trip updates or vehicles) since the server started; see [feedsFor]. */
+    private val routesSeen = ConcurrentHashMap<String, MutableSet<RouteId>>()
     private val vehicleData = ConcurrentHashMap<String, VehicleData>()
     private val alertData = ConcurrentHashMap<String, List<Alert>>()
     private val alertFirstSeen = ConcurrentHashMap<String, Pair<Int, Long>>()
@@ -145,7 +148,8 @@ class LiveDataImpl(
     override suspend fun vehicles(routeIds: Set<RouteId>): VehiclesResponse {
         val tt = timetable.value ?: return VehiclesResponse(clock.nowMillis(), config.pollIntervalS)
         val feeds = feedsFor(routeIds, tt)
-        refreshFeeds(feeds, listOf(FeedKind.VEHICLES), DemandKind.SCREEN)
+        // The map and Follow my journey show trains moving: positions as fresh as for tracking.
+        refreshFeeds(feeds, listOf(FeedKind.VEHICLES), DemandKind.TRACKING)
         val now = clock.nowMillis()
         val vehicles = feeds.flatMap { vehicleData[it.id]?.vehicles.orEmpty() }
             .filter { it.routeId in routeIds && now - it.timestampMs <= VEHICLE_MAX_AGE_MS }
@@ -260,15 +264,15 @@ class LiveDataImpl(
         val targets = feeds.flatMap { feed -> kinds.mapNotNull { kind -> sources[feed.id to kind] } }
         if (targets.isEmpty()) return
         val outcomes = coroutineScope {
-            targets.map { s -> async { s to refresh(s, minAgeMs(s.feed, s.kind, demand)) } }.awaitAll()
+            targets.map { s -> async { s to refresh(s, minAgeMs(s.feed, s.kind, demand), priorityOf(demand)) } }.awaitAll()
         }
         // Alerts are published as one combined set, so wait until every alerts feed is in.
         if (outcomes.any { (s, outcome) -> s.kind == FeedKind.ALERTS && outcome == Refresh.UPDATED }) publishAlerts()
     }
 
-    private suspend fun refresh(source: Source, minAgeMs: Long): Refresh {
+    private suspend fun refresh(source: Source, minAgeMs: Long, priority: CallPriority): Refresh {
         val outcome = try {
-            source.mutex.withLock { refreshLocked(source, minAgeMs) }
+            source.mutex.withLock { refreshLocked(source, minAgeMs, priority) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -279,7 +283,7 @@ class LiveDataImpl(
         return outcome
     }
 
-    private suspend fun refreshLocked(source: Source, minAgeMs: Long): Refresh {
+    private suspend fun refreshLocked(source: Source, minAgeMs: Long, priority: CallPriority): Refresh {
         val now = clock.nowMillis()
         source.lastSuccessMs?.let { if (now - it < minAgeMs) return Refresh.NOT_DUE }
         if (keyMissing) {
@@ -289,7 +293,7 @@ class LiveDataImpl(
         }
         source.backoffUntilMs?.let { if (now < it) return Refresh.SKIPPED }
 
-        val result = fetchWithRetry(source)
+        val result = fetchWithRetry(source, priority)
         val fetchedAt = clock.nowMillis()
         if (result != null) source.lastFetchMs = fetchedAt
         when (result) {
@@ -338,8 +342,8 @@ class LiveDataImpl(
     }
 
     /** One call, plus one retry after [retryDelayMs] for non-throttle 5xx and network errors. Null if over budget. */
-    private suspend fun fetchWithRetry(source: Source): FetchResult? {
-        val first = callOnce(source) ?: return null
+    private suspend fun fetchWithRetry(source: Source, priority: CallPriority): FetchResult? {
+        val first = callOnce(source, priority) ?: return null
         val retry = when (first) {
             is FetchResult.HttpError -> first.status >= 500 && first.status !in BackoffPolicy.THROTTLE_STATUSES
             is FetchResult.NetworkError -> true
@@ -348,11 +352,12 @@ class LiveDataImpl(
         if (!retry) return first
         log.info("Fetch of {} {} failed ({}); retrying in {} ms", source.feed.id, source.kind.id, first, retryDelayMs)
         delay(retryDelayMs)
-        return callOnce(source) ?: first
+        return callOnce(source, priority) ?: first
     }
 
-    private suspend fun callOnce(source: Source): FetchResult? {
-        if (fetcher.isRemote && !quota.acquire()) return null
+    /** Null when the quota refuses: the day's budget (or a screen's share of it) is used, or the queue is too long. */
+    private suspend fun callOnce(source: Source, priority: CallPriority): FetchResult? {
+        if (fetcher.isRemote && quota.take(priority) != Grant.GRANTED) return null
         return fetcher.fetch(source.feed, source.kind)
     }
 
@@ -382,12 +387,25 @@ class LiveDataImpl(
     private fun process(source: Source, message: FeedMessage, tt: Timetable?, feedTimeMs: Long) {
         val feed = source.feed
         when (source.kind) {
-            FeedKind.TRIP_UPDATES -> tripData[feed.id] = processTrips(feed, message, tt, feedTimeMs)
-            FeedKind.VEHICLES -> vehicleData[feed.id] = VehicleData(
-                message.entity.filter { it.is_deleted != true }.mapNotNull { VehicleMapper.map(it, feedTimeMs, tt) },
-            )
+            FeedKind.TRIP_UPDATES -> {
+                val trips = processTrips(feed, message, tt, feedTimeMs)
+                tripData[feed.id] = trips
+                remember(feed, trips.deltas.values.map { it.routeId })
+            }
+            FeedKind.VEHICLES -> {
+                val vehicles = VehicleData(
+                    message.entity.filter { it.is_deleted != true }.mapNotNull { VehicleMapper.map(it, feedTimeMs, tt) },
+                )
+                vehicleData[feed.id] = vehicles
+                remember(feed, vehicles.vehicles.mapNotNull { it.routeId })
+            }
             FeedKind.ALERTS -> alertData[feed.id] = processAlerts(feed, message, tt, feedTimeMs)
         }
+    }
+
+    private fun remember(feed: FeedDefinition, routeIds: List<RouteId>) {
+        val seen = routesSeen.getOrPut(feed.id) { ConcurrentHashMap.newKeySet() }
+        routeIds.filterTo(seen) { it.isNotEmpty() }
     }
 
     private fun processTrips(feed: FeedDefinition, message: FeedMessage, tt: Timetable?, feedTimeMs: Long): TripData {
@@ -478,11 +496,28 @@ class LiveDataImpl(
 
     private fun source(feed: FeedDefinition, kind: FeedKind): Source? = sources[feed.id to kind]
 
-    /** Feeds whose mode serves any of [routeIds]; unknown routes are ignored. */
+    /**
+     * Feeds that serve any of [routeIds]; unknown routes are ignored. Where a mode has several feeds
+     * (light rail: one per network), a route that one of them has already reported uses only
+     * the feeds that reported it ([routesSeen]); any other route of that mode, such as one not
+     * running since the server started, uses all of them, as before.
+     */
     private fun feedsFor(routeIds: Set<RouteId>, tt: Timetable): List<FeedDefinition> {
-        val modes = routeIds.mapNotNullTo(HashSet()) { tt.route(it)?.mode }
-        return config.feeds.filter { it.mode in modes }
+        val wanted = LinkedHashSet<FeedDefinition>()
+        for (routeId in routeIds) {
+            val mode = tt.route(routeId)?.mode ?: continue
+            val ofMode = feedsByMode[mode].orEmpty()
+            if (ofMode.size <= 1) {
+                wanted += ofMode
+                continue
+            }
+            val known = ofMode.filter { routesSeen[it.id]?.contains(routeId) == true }
+            wanted += known.ifEmpty { ofMode }
+        }
+        return config.feeds.filter { it in wanted }
     }
+
+    private val feedsByMode: Map<Mode, List<FeedDefinition>> = config.feeds.groupBy { it.mode }
 
     private fun kindsFor(demand: DemandKind): List<FeedKind> = when (demand) {
         DemandKind.SCREEN, DemandKind.TRACKING -> listOf(FeedKind.TRIP_UPDATES, FeedKind.VEHICLES, FeedKind.ALERTS)
@@ -491,11 +526,22 @@ class LiveDataImpl(
 
     private fun minAgeMs(feed: FeedDefinition, kind: FeedKind, demand: DemandKind): Long = 1000L * when (kind) {
         FeedKind.ALERTS -> feed.minAgeAlertsS
-        else -> when (demand) {
-            DemandKind.SCREEN, DemandKind.TRACKING -> feed.minAgeOnScreenS
+        FeedKind.VEHICLES -> when (demand) {
+            DemandKind.TRACKING -> feed.minAgeTrackingS
+            // Departure screens use positions only for car counts and occupancy.
+            DemandKind.SCREEN -> feed.minAgeVehiclesOnScreenS
+            DemandKind.WATCH -> feed.minAgeWatchS
+        }
+        FeedKind.TRIP_UPDATES -> when (demand) {
+            DemandKind.TRACKING -> feed.minAgeTrackingS
+            DemandKind.SCREEN -> feed.minAgeOnScreenS
             DemandKind.WATCH -> feed.minAgeWatchS
         }
     }
+
+    /** Watches (push alerts) may use the budget's reserve; screens stop short of it. */
+    private fun priorityOf(demand: DemandKind): CallPriority =
+        if (demand == DemandKind.WATCH) CallPriority.ESSENTIAL else CallPriority.SCREEN
 
     /**
      * Stale when never fetched, last fetched more than 2x the minimum age ago, the feed's own timestamp

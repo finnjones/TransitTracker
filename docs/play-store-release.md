@@ -26,39 +26,45 @@ uninstall the GitHub build first; saved trips come back from the account after s
 
 How calls grow with users:
 
-- **Live feeds are shared**, so they stop growing once every feed is in use. But one on-screen
-  poll refreshes trip updates, vehicle positions *and* alerts for every feed of that mode
-  (`LiveDataImpl.kindsFor` / `feedsFor`). With the six default feed groups kept fresh at their
-  minimum ages (15 s rail, 30 s buses, 60 s alerts), that is about **69,000 calls a day** of
-  continuous use, 2,880 an hour. The 50,000 budget lasts about **17 hours**. Once a few dozen
-  people are using the app at different times of day, that ceiling is reached. The plan's
-  "26,000 worst case" (backend plan section 2.3) counted trains and metro only.
+- **Live feeds are shared**, so they stop growing once every feed is in use. Since
+  December 2026 departure screens refresh rail every 30 s and vehicle positions every 60 s;
+  tracking a service and the map stay at 15 s, and light rail is fetched per line. What that
+  costs a day depends on tracking, because one person tracking one train keeps that whole feed
+  at 15 s:
+  - departures only, every feed all day: about **32,000** (was about 69,000);
+  - public scale, with someone tracking a train and a metro service all day: about
+    **45,000–50,000**;
+  - someone tracking on every feed all day: the old ceiling of about 69,000.
+
+  So at public scale live feeds still use most of the free budget. What is new is that they
+  can no longer take the reserve (next point).
 - **Journey planning grows with every user**: 3–7 TfNSW calls to plan one trip (place searches
   for both ends, then the plan), shared only when the same text or trip is asked within
-  5 minutes / 60 s. It has no budget of its own: when live feeds have used the day's calls,
-  planning answers "unavailable" and **watches send no notifications** until midnight.
-- **At 4 calls a second**, calls queue without limit or timeout, and planning shares the queue
-  with the live feeds. That caps the whole server at about 14,000 TfNSW calls an hour,
-  whatever the daily budget.
+  5 minutes / 60 s. Screens stop 10,000 calls short of the budget (`TT_RESERVED_CALLS`,
+  shrinking over the day), so planning and watch notifications keep a share on a busy day.
+- **At 4 calls a second** the whole server makes at most about 14,000 TfNSW calls an hour. A call
+  that would queue more than 10 s is refused (live data serves its cached copy, planning says
+  "try again") instead of hanging.
 - **The home server**: a single SQLite connection behind one lock (every request reads it), push
   notifications sent one at a time, and timetable packs of about 8.6 MB per phone (rail 2 MB +
   bus 6.6 MB) served from the home connection behind device auth, which Cloudflare cannot cache.
 
-Rough limits as the code stands (estimates, not measurements): **a few dozen daily users** spread
-over the day keep the feeds busy enough to run the budget out by evening; and even if live feeds
-used nothing, 50,000 calls is about **7,000–16,000 trip plans a day**. Before opening sign-up:
+Rough limits (estimates, not measurements): with a few dozen users, live feeds use about
+32,000 calls and leave room for about 2,500–6,000 trip plans a day. At public scale they take
+everything but the 10,000-call reserve, which is about **1,500–3,000 trip plans a day** across
+all users, and departure screens go stale late in the day. The free key is enough for testing
+and a small group, not for a public launch. Check the real numbers on `/status` with testers.
+Before opening sign-up:
 
 1. **Ask TfNSW for a higher limit** (OpenDataHelp@transport.nsw.gov.au). The Bronze limits are
    a default; TfNSW raises them on request. Say it is a public app, the expected users, and
    that the server caches and shares every feed.
 2. **Start with a cap**: keep the allow list, or a closed test (section 2), until the budget
    use on `/status` is known with real users.
-3. Code changes worth doing before a wide launch (not done here):
-   - Give journey planning its own share of the budget (for example 30%) so live feeds cannot
-     stop it.
-   - Refresh only the feeds and kinds that are being looked at (vehicle positions only for the
-     map; light-rail lines separately).
-   - Give the call queue a timeout, and merge identical planner calls that arrive together.
+3. Code changes still worth doing before a wide launch:
+   - Station and stop search on the phone from the timetable it already has, so most place
+     searches need no TfNSW call (an app release).
+   - Merge identical planner calls that arrive together.
    - Serve timetable packs from a CDN or object store rather than the home connection.
    - Plan the move off the home server (backend plan section 15: a small Sydney VPS, then
      Postgres).

@@ -22,6 +22,13 @@ data class ServerConfig(
     val dailyCallBudget: Int = 50_000,
     /** TfNSW allows 5/s; stay under it. */
     val maxCallsPerSecond: Int = 4,
+    /**
+     * Calls of [dailyCallBudget] kept for journey planning and watches (push alerts): fetches for
+     * phones looking at live data stop this many calls short of the budget, so a busy day cannot
+     * use up what planning and alerts need. The reserve shrinks evenly over the Sydney day (all of
+     * it at midnight, none just before the next), so late in the day screens may use what is left.
+     */
+    val reservedCalls: Int = 10_000,
     val firebaseServiceAccountPath: Path? = null,
     val firebaseProjectId: String? = null,
     val attribution: String = "Contains Transport for NSW data",
@@ -69,6 +76,7 @@ data class ServerConfig(
                 trackerPollIntervalS = env["TT_TRACKER_POLL_INTERVAL_S"]?.toInt() ?: d.trackerPollIntervalS,
                 dailyCallBudget = env["TT_DAILY_CALL_BUDGET"]?.toInt() ?: d.dailyCallBudget,
                 maxCallsPerSecond = env["TT_MAX_CALLS_PER_SECOND"]?.toInt() ?: d.maxCallsPerSecond,
+                reservedCalls = env["TT_RESERVED_CALLS"]?.toInt() ?: d.reservedCalls,
                 firebaseServiceAccountPath = env["FIREBASE_SERVICE_ACCOUNT"]?.takeIf { it.isNotBlank() }?.let { Paths.get(it) },
                 firebaseProjectId = env["FIREBASE_PROJECT_ID"]?.takeIf { it.isNotBlank() },
                 attribution = env["TT_ATTRIBUTION"] ?: d.attribution,
@@ -113,8 +121,20 @@ data class FeedDefinition(
     val tripUpdatesPath: String?,
     val vehiclePositionsPath: String?,
     val alertsPath: String?,
-    /** Minimum age before re-fetching while a phone is looking (SCREEN / TRACKING demand). */
-    val minAgeOnScreenS: Int = 15,
+    /**
+     * Minimum age before re-fetching trip updates while a phone shows departures (SCREEN demand).
+     * Phones poll departures every [ServerConfig.pollIntervalS] (30 s), so fresher data would not
+     * reach them.
+     */
+    val minAgeOnScreenS: Int = 30,
+    /** Minimum age of trip updates and vehicle positions while a phone tracks a service or shows the map (TRACKING demand). */
+    val minAgeTrackingS: Int = 15,
+    /**
+     * Minimum age of vehicle positions for departure screens (SCREEN demand). They only give car
+     * counts and occupancy there, which change slowly; must stay under the 2-minute age after
+     * which a position is dropped, so car counts do not flicker off.
+     */
+    val minAgeVehiclesOnScreenS: Int = 60,
     /** Minimum age while only watches need it (WATCH demand). */
     val minAgeWatchS: Int = 30,
     val minAgeAlertsS: Int = 60,
@@ -189,6 +209,7 @@ object DefaultSources {
             vehiclePositionsPath = "/v1/gtfs/vehiclepos/buses",
             alertsPath = "/v2/gtfs/alerts/buses",
             minAgeOnScreenS = 30,
+            minAgeTrackingS = 30,
             minAgeWatchS = 60,
         ),
     )

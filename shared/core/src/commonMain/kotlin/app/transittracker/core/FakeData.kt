@@ -120,7 +120,9 @@ object FakeData {
      * some early, platform changes, plus one added T1 Central → Parramatta service.
      */
     fun liveSnapshot(timetable: InMemoryTimetable, nowMs: Long): LiveSnapshot {
-        val trips = HashMap<TripKey, LiveTrip>()
+        // Linked: trips in timetable order on every platform (Kotlin/Native's HashMap iterates in
+        // a different order from the JVM's, which reordered the demo's vehicles on iOS).
+        val trips = LinkedHashMap<TripKey, LiveTrip>()
         for (date in ServiceTime.candidateServiceDates(nowMs)) {
             for (trip in this.trips) {
                 val start = ServiceTime.toEpochMillis(date, trip.stopTimes.first().departureSecs)

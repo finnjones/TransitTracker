@@ -35,7 +35,7 @@ Requires JDK 21. On a Mac, the iOS side builds and tests with:
 ./gradlew iosSimulatorArm64Test
 ```
 
-(the first iOS build downloads Kotlin/Native's toolchain and the zstd 1.5.7 source release, checked against its SHA-256).
+(the first iOS build downloads Kotlin/Native's toolchain and the zstd 1.5.7 source release, checked against its SHA-256). The iPhone app's Xcode project is in [iosApp/](iosApp/README.md): its `Demo` scheme runs the app on fake data in the simulator.
 
 Secrets (TfNSW API key, Firebase service account) are read from the environment on the server only; never commit them.
 

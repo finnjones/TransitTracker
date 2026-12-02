@@ -8,14 +8,16 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Android target only when settings.gradle.kts found an Android SDK (:androidApp uses it).
+// Android target only when settings.gradle.kts found an Android SDK (:androidApp uses it); iOS
+// targets only on a Mac.
 val androidEnabled = gradle.extra["tt.android"] == true
+val iosEnabled = gradle.extra["tt.ios"] == true
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
 kotlin {
     jvmToolchain(21)
-    // JVM: screenshot harness and tests. Android: the app (:androidApp). iOS targets come later;
-    // keep commonMain free of java.* so they compile.
+    // JVM: screenshot harness and tests. Android: the app (:androidApp). iOS: the framework the
+    // Xcode shell (iosApp, phase 2 of docs/ios-port-plan.md) links; keep commonMain free of java.*.
     jvm()
     if (androidEnabled) {
         (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
@@ -25,6 +27,14 @@ kotlin {
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
             // Compose resources (fonts, sprites, licences) are packaged as Android resources/assets.
             androidResources { enable = true }
+        }
+    }
+    if (iosEnabled) {
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "TransitTrackerUi"
+                isStatic = true
+            }
         }
     }
 

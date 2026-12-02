@@ -83,7 +83,7 @@ private val DAY_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
  * "Mon–Wed, Sat". A run of three or more is written as a range. Nothing: "No days".
  */
 fun daysWords(days: Collection<Int>): String {
-    val set = days.filter { it in 1..7 }.toSortedSet()
+    val set = days.filter { it in 1..7 }.toSet()
     if (set.isEmpty()) return "No days"
     if (set.size == 7) return "Every day"
     val parts = mutableListOf<String>()

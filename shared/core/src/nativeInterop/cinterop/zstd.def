@@ -1,0 +1,5 @@
+# zstd's decompressor, built from the pinned release by shared/core/build.gradle.kts (buildZstd*).
+package = app.transittracker.core.zstd
+headers = zstd.h
+headerFilter = zstd.h
+staticLibraries = libzstd.a

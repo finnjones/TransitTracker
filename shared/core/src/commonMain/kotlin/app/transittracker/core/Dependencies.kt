@@ -9,8 +9,8 @@ import kotlin.coroutines.CoroutineContext
 
 /**
  * Small persistent string store: device token and id, saved trips JSON, cached watches,
- * installed pack records and settings. Android: DataStore/SharedPreferences; iOS: NSUserDefaults;
- * JVM: [FileKeyValueStore]; tests: [InMemoryKeyValueStore].
+ * installed pack records and settings. Android: `PropertiesKeyValueStore`; iOS:
+ * `IosFileKeyValueStore`; JVM: [FileKeyValueStore]; tests: [InMemoryKeyValueStore].
  */
 interface KeyValueStore {
     suspend fun get(key: String): String?
@@ -46,7 +46,10 @@ fun interface TimetableOpener {
     fun open(path: String): Timetable
 }
 
-/** zstd decompression of downloaded packs. JVM: [ZstdDecompressor]. */
+/**
+ * zstd decompression of downloaded packs. JVM: [ZstdDecompressor]; Android:
+ * `AndroidZstdDecompressor`; iOS: `IosZstdDecompressor`.
+ */
 fun interface Decompressor {
     fun decompress(input: ByteArray): ByteArray
 }

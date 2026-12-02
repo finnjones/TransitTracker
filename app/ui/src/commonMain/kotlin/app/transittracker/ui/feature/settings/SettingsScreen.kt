@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import app.transittracker.ui.app.LocalAppDeps
 import app.transittracker.ui.components.ButtonKind
 import app.transittracker.ui.components.DashedDivider
+import app.transittracker.ui.components.DialogBox
+import app.transittracker.ui.components.DialogScrim
 import app.transittracker.ui.components.Label
 import app.transittracker.ui.components.LabelSize
 import app.transittracker.ui.components.PixelButton
@@ -79,6 +82,9 @@ class SettingsActions(
     val openDebugGallery: () -> Unit = {},
     val signOut: () -> Unit = {},
     val signIn: () -> Unit = {},
+    val askDeleteAccount: () -> Unit = {},
+    val cancelDeleteAccount: () -> Unit = {},
+    val deleteAccount: () -> Unit = {},
 )
 
 /** The Settings tab (plan 5.11): five groups on one scrolling page, and the licences page. */
@@ -114,6 +120,9 @@ fun SettingsScreen() {
             openDebugGallery = { nav.push(Route.DebugGallery) },
             signOut = holder::signOut,
             signIn = holder::signIn,
+            askDeleteAccount = holder::askDeleteAccount,
+            cancelDeleteAccount = holder::cancelDeleteAccount,
+            deleteAccount = holder::deleteAccount,
         )
     }
     // Back closes the licences page before it leaves the tab.
@@ -130,7 +139,32 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    Column(modifier.fillMaxSize().background(TtTheme.colors.screen)) {
+    Box(modifier.fillMaxSize()) {
+        SettingsPage(state, actions, listState)
+        if (state.confirmDeleteAccount) {
+            DialogScrim(actions.cancelDeleteAccount) {
+                DialogBox(
+                    "Delete your account?",
+                    body = DELETE_ACCOUNT_NOTE,
+                    actions = {
+                        PixelButton("KEEP IT", actions.cancelDeleteAccount, Modifier.weight(1f))
+                        PixelButton("DELETE", actions.deleteAccount, Modifier.weight(1f), kind = ButtonKind.PRIMARY)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** What DELETE ACCOUNT deletes, said before it does. */
+internal const val DELETE_ACCOUNT_NOTE =
+    "This deletes your account, the trips, places and settings kept in it, and everything the server " +
+        "keeps for you: your devices, notification settings and watches. It can't be undone. Saved trips " +
+        "stay on this phone until you uninstall the app. You'll confirm your Google account first."
+
+@Composable
+private fun SettingsPage(state: SettingsUiState, actions: SettingsActions, listState: LazyListState) {
+    Column(Modifier.fillMaxSize().background(TtTheme.colors.screen)) {
         PixelText(
             "Settings",
             Modifier.flapRow(0).padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 12.dp).semantics { heading() },
@@ -413,6 +447,10 @@ private fun AboutGroup(state: SettingsUiState, actions: SettingsActions) {
                 PixelButton(
                     if (state.signingOut) "SIGNING OUT..." else "SIGN OUT",
                     actions.signOut, Modifier.fillMaxWidth().padding(top = 4.dp),
+                    kind = ButtonKind.SECONDARY, enabled = !state.signingOut,
+                )
+                PixelButton(
+                    "DELETE ACCOUNT", actions.askDeleteAccount, Modifier.fillMaxWidth(),
                     kind = ButtonKind.SECONDARY, enabled = !state.signingOut,
                 )
             } else {

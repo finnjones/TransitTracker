@@ -27,8 +27,11 @@ fun setting(property: String, env: String): String =
 val baseUrl: String = setting("tt.baseUrl", "TT_BASE_URL").ifEmpty { "https://tt.finnjones.me" }
 
 // Version: CI passes its run number (TT_VERSION_CODE), so every build it publishes is newer than
-// the last. Local builds are 1 / 0.1.0 unless tt.versionCode says otherwise.
+// the last. Local builds are 1 / 0.1.0 unless tt.versionCode says otherwise. tt.versionName /
+// TT_VERSION_NAME replaces the name (e.g. "1.0.0" for a Play Store release); the code stays the
+// build number, which Google Play needs to grow with every upload.
 val buildNumber: Int? = setting("tt.versionCode", "TT_VERSION_CODE").toIntOrNull()?.takeIf { it > 0 }
+val versionNameOverride: String = setting("tt.versionName", "TT_VERSION_NAME")
 
 // In-app updates: the GitHub repository ("owner/name") whose releases the app checks
 // (tt.updateRepo / TT_UPDATE_REPO; in GitHub Actions, the repository being built). Blank turns
@@ -52,7 +55,7 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = buildNumber ?: 1
-        versionName = if (buildNumber != null) "0.1.$buildNumber" else "0.1.0"
+        versionName = versionNameOverride.ifEmpty { if (buildNumber != null) "0.1.$buildNumber" else "0.1.0" }
         buildConfigField("boolean", "FIREBASE_CONFIGURED", firebaseConfigured.toString())
     }
 
@@ -64,6 +67,15 @@ android {
             buildConfigField("String", "BASE_URL", baseUrl.asJavaString())
             buildConfigField("String", "UPDATE_REPO", updateRepo.asJavaString())
         }
+        // The live app as published on Google Play: same code, server and application id, but Play
+        // installs and updates it, so it has no CHECK FOR UPDATES, and src/play/AndroidManifest.xml
+        // drops the install-packages permissions (Play policy: an app from Play may not update
+        // itself any other way). Built as an Android App Bundle: bundlePlayRelease.
+        create("play") {
+            dimension = "data"
+            buildConfigField("String", "BASE_URL", baseUrl.asJavaString())
+            buildConfigField("String", "UPDATE_REPO", "".asJavaString())
+        }
         // Fake data on the real clock (like the desktop window): the whole UI with no server.
         create("demo") {
             dimension = "data"
@@ -72,6 +84,14 @@ android {
             buildConfigField("String", "BASE_URL", "".asJavaString())
             // The demo is not published as a release; it does not update itself.
             buildConfigField("String", "UPDATE_REPO", "".asJavaString())
+        }
+    }
+
+    // The Play build is the live app: it shares the live flavour's code and resources.
+    sourceSets {
+        getByName("play") {
+            kotlin.directories.add("src/live/kotlin")
+            res.directories.add("src/live/res")
         }
     }
 

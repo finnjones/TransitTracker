@@ -75,8 +75,10 @@ data class SettingsUiState(
     val account: String? = null,
     /** SIGN IN or SIGN OUT is running. */
     val signingOut: Boolean = false,
-    /** Why the last SIGN IN did not work. */
+    /** Why the last SIGN IN (or DELETE ACCOUNT) did not work. */
     val accountMessage: String? = null,
+    /** The "Delete your account?" dialog is open. */
+    val confirmDeleteAccount: Boolean = false,
     /** The app-update rows of About. */
     val update: UpdateWords = updateWords(null),
     /** A developer build: the debug gallery row is shown. */
@@ -100,6 +102,7 @@ class SettingsStateHolder(
     private val test = MutableStateFlow(TestState())
     private val checking = MutableStateFlow(false)
     private val signingOut = MutableStateFlow(false)
+    private val confirmDelete = MutableStateFlow(false)
 
     /** Why the last SIGN IN in Settings did not work. */
     private val accountMessage = MutableStateFlow<String?>(null)
@@ -140,12 +143,14 @@ class SettingsStateHolder(
         val push: String?,
     )
 
-    private class AccountWords(val label: String?, val busy: Boolean, val message: String?)
+    private class AccountWords(val label: String?, val busy: Boolean, val message: String?, val confirmDelete: Boolean)
 
     /** What the page's own buttons have started (SEND TEST, CHECK NOW, the app update, SIGN OUT) and the account. */
     private val actions = combine(
         test, checking, platform.updater?.state ?: flowOf(null),
-        combine(platform.accounts?.account?.map { it?.label } ?: flowOf(null), signingOut, accountMessage) { l, b, m -> AccountWords(l, b, m) },
+        combine(platform.accounts?.account?.map { it?.label } ?: flowOf(null), signingOut, accountMessage, confirmDelete) { l, b, m, d ->
+            AccountWords(l, b, m, d)
+        },
         platform.pushRegistration,
     ) { t, chk, u, acc, push -> Actions(t, chk, u, acc, push) }
 
@@ -180,6 +185,7 @@ class SettingsStateHolder(
             account = a.account.label,
             signingOut = a.account.busy,
             accountMessage = a.account.message,
+            confirmDeleteAccount = a.account.confirmDelete,
             update = updateWords(u),
             debugBuild = platform.isDebugBuild,
         )
@@ -274,6 +280,52 @@ class SettingsStateHolder(
         scope.launch {
             try {
                 runCatching { platform.accounts?.signOut() }
+                core.signOut()
+            } finally {
+                signingOut.value = false
+            }
+        }
+    }
+
+    /** DELETE ACCOUNT: opens "Delete your account?". */
+    fun askDeleteAccount() {
+        if (platform.accounts?.account?.value == null || signingOut.value) return
+        accountMessage.value = null
+        confirmDelete.value = true
+    }
+
+    fun cancelDeleteAccount() {
+        confirmDelete.value = false
+    }
+
+    /**
+     * DELETE in "Delete your account?": the user confirms the account again (the sign-in sheet),
+     * then the server deletes everything it keeps for the account (its devices, push tokens and
+     * watches), then the account's saved data and the account itself go. The phone ends signed
+     * out with onboarding showing; saved trips and places on the phone stay until the app is
+     * uninstalled or its data cleared. Stops, saying why, at the first step that does not work.
+     */
+    fun deleteAccount() {
+        val accounts = platform.accounts ?: return
+        if (signingOut.value) return
+        confirmDelete.value = false
+        signingOut.value = true
+        scope.launch {
+            try {
+                when (val confirmed = accounts.confirmIdentity()) {
+                    SignInResult.Cancelled -> return@launch
+                    is SignInResult.Failed -> {
+                        accountMessage.value = confirmed.message
+                        return@launch
+                    }
+                    is SignInResult.Success -> Unit
+                }
+                // A phone that is not joined has nothing on the server to delete.
+                if (core.joined.first() && !core.deleteAccount()) {
+                    accountMessage.value = "Can't reach the server, so nothing was deleted. Try again when you're online."
+                    return@launch
+                }
+                accountMessage.value = accounts.deleteAccount()
                 core.signOut()
             } finally {
                 signingOut.value = false

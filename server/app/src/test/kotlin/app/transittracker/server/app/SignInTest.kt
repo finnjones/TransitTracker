@@ -2,8 +2,11 @@ package app.transittracker.server.app
 
 import app.transittracker.model.JoinResponse
 import app.transittracker.model.MediaTypes
+import app.transittracker.model.WatchDto
+import app.transittracker.server.spi.NotificationLogEntry
 import app.transittracker.server.spi.ServerConfig
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -130,6 +133,54 @@ class SignInTest {
                 setBody("""{"inviteCode":"$code"}""")
             }.status,
         )
+    }
+
+    @Test
+    fun `deleting the account removes every device of that account and nothing else`() = testApplication {
+        val watches = FakeWatchService()
+        val log = SqliteNotificationLog(db)
+        val watchRows = SqliteWatchRepository(db)
+        application {
+            transitTrackerApi(
+                ApiDependencies(
+                    config, devices, log, FakeTimetableRepository(FakeTimetable(emptyMap()), emptyList(), emptyMap()),
+                    FakeLiveData(clock), watches, clock, idTokens = verifier,
+                ),
+            )
+        }
+        devices.allowUser("*")
+        val phone = devices.joinUser(VerifiedUser("u1", "sam@example.com", true), "android", "1")
+        val tablet = devices.joinUser(VerifiedUser("u1", "sam@example.com", true), "android", "1")
+        val kim = devices.joinUser(VerifiedUser("u2", "kim@example.com", true), "android", "1")
+        val invited = devices.join(devices.createInvite().code, "android", "1")
+        val watch = WatchDto(id = "w1", originStationId = "A", destinationStationId = "B")
+        for (d in listOf(phone, tablet, kim)) {
+            watches.upsert(d.deviceId, watch)
+            watchRows.upsert(d.deviceId, watch)
+            log.record(NotificationLogEntry(1, d.deviceId, "w1", null, null, "DELAY", "Late", "sent"))
+        }
+
+        val response = client.delete("/v1/account") { bearerAuth(tablet.deviceToken) }
+        assertEquals(HttpStatusCode.NoContent, response.status)
+
+        // Both of Sam's devices are gone, with their watches and push history.
+        for (d in listOf(phone, tablet)) {
+            assertNull(devices.get(d.deviceId))
+            assertNull(devices.authenticate(d.deviceToken))
+            assertTrue(watches.list(d.deviceId).isEmpty())
+            assertTrue(watchRows.list(d.deviceId).isEmpty())
+        }
+        assertEquals(listOf(kim.deviceId), log.recent().map { it.deviceId })
+        // Others are untouched.
+        assertNotNull(devices.authenticate(kim.deviceToken))
+        assertEquals(1, watches.list(kim.deviceId).size)
+        assertNotNull(devices.authenticate(invited.deviceToken))
+        assertEquals(HttpStatusCode.Unauthorized, client.delete("/v1/account") { bearerAuth(phone.deviceToken) }.status)
+
+        // An invite-code device deletes only itself.
+        assertEquals(HttpStatusCode.NoContent, client.delete("/v1/account") { bearerAuth(invited.deviceToken) }.status)
+        assertNull(devices.get(invited.deviceId))
+        assertNotNull(devices.get(kim.deviceId))
     }
 
     @Test

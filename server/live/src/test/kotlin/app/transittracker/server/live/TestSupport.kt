@@ -125,11 +125,14 @@ fun testConfig(
     apiKey: String? = "test-key",
     feeds: List<FeedDefinition> = listOf(TRAINS, METRO),
     dailyCallBudget: Int = 50_000,
+    // No reserve unless a test is about it, so small test budgets are all usable by screens.
+    reservedCalls: Int = 0,
 ) = ServerConfig(
     dataDir = dataDir,
     tfnswApiKey = apiKey,
     feeds = feeds,
     dailyCallBudget = dailyCallBudget,
+    reservedCalls = reservedCalls,
     pollIntervalS = 30,
     trackerPollIntervalS = 15,
 )

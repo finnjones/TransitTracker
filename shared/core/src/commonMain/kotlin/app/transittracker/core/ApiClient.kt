@@ -177,6 +177,9 @@ class ApiClient(
 
     suspend fun deleteWatch(id: String): ApiResult<Unit> = call(HttpMethod.Delete, watchPath(ApiPaths.WATCH, id))
 
+    /** `DELETE /v1/account`: the caller's account and all its devices, watches and push history. */
+    suspend fun deleteAccount(): ApiResult<Unit> = call(HttpMethod.Delete, ApiPaths.ACCOUNT)
+
     suspend fun testWatch(id: String): ApiResult<TestPushResponse> =
         call(HttpMethod.Post, watchPath(ApiPaths.WATCH_TEST, id))
 

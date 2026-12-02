@@ -102,6 +102,93 @@ class FetchPolicyTest {
     }
 
     @Test
+    fun `departures refresh every 30 s and their vehicle positions every 60 s, tracking and the map every 15 s`() = runTest {
+        val fetcher = okFetcher()
+        val live = live(fetcher)
+        fun tu() = fetcher.calls(TRAINS, FeedKind.TRIP_UPDATES)
+        fun vp() = fetcher.calls(TRAINS, FeedKind.VEHICLES)
+
+        live.realtime(setOf("T1"), DemandKind.SCREEN)
+        assertEquals(1 to 1, tu() to vp())
+        advanceTimeBy(16_000)
+        live.realtime(setOf("T1"), DemandKind.SCREEN) // 16 s: phones poll departures every 30 s
+        assertEquals(1 to 1, tu() to vp())
+        advanceTimeBy(15_000)
+        live.realtime(setOf("T1"), DemandKind.SCREEN) // 31 s: trip updates again, positions not yet
+        assertEquals(2 to 1, tu() to vp())
+        advanceTimeBy(30_000)
+        live.realtime(setOf("T1"), DemandKind.SCREEN) // 61 s: both
+        assertEquals(3 to 2, tu() to vp())
+
+        advanceTimeBy(16_000)
+        live.realtime(setOf("T1"), DemandKind.TRACKING) // tracking: 15 s for both
+        assertEquals(4 to 3, tu() to vp())
+        advanceTimeBy(16_000)
+        live.vehicles(setOf("T1")) // the map: positions at 15 s, no trip updates
+        assertEquals(4 to 4, tu() to vp())
+    }
+
+    @Test
+    fun `a mode with several feeds fetches only the feeds that reported the route`() = runTest {
+        val feedA = FeedDefinition("network-a", app.transittracker.model.Mode.TRAIN, "/a", null, null)
+        val feedB = FeedDefinition("network-b", app.transittracker.model.Mode.TRAIN, "/b", null, null)
+        timetable.routes["T9"] = app.transittracker.model.Route("T9", "T9", "Another line", app.transittracker.model.Mode.TRAIN)
+        val clock = virtualClock(start)
+        val fetcher = FakeFetcher { feed, _ ->
+            // Only network A runs T1.
+            val entities = if (feed.id == "network-a") listOf(tuEntity(tripUpdate("T1-A", stus = listOf(stu(seq = 2, depDelay = 60))))) else emptyList()
+            FetchResult.Success(feedMessage(clock.nowMillis(), entities))
+        }
+        val live = live(fetcher, testConfig(feeds = listOf(feedA, feedB)))
+
+        // Not reported by any feed yet: both are fetched, as before.
+        assertEquals(listOf("T1-A"), live.realtime(setOf("T1")).trips.map { it.tripId })
+        assertEquals(1 to 1, fetcher.calls(feedA, FeedKind.TRIP_UPDATES) to fetcher.calls(feedB, FeedKind.TRIP_UPDATES))
+
+        advanceTimeBy(31_000)
+        assertEquals(listOf("T1-A"), live.realtime(setOf("T1")).trips.map { it.tripId })
+        assertEquals(2 to 1, fetcher.calls(feedA, FeedKind.TRIP_UPDATES) to fetcher.calls(feedB, FeedKind.TRIP_UPDATES))
+
+        // A route no feed has reported still asks every feed of its mode.
+        live.realtime(setOf("T9"))
+        assertEquals(2, fetcher.calls(feedB, FeedKind.TRIP_UPDATES))
+    }
+
+    @Test
+    fun `screen calls stop short of the reserve, which shrinks over the Sydney day`() = runTest {
+        var now = at(DAY, hms(0, 0))
+        val clock = WallClock { now }
+        val file = Files.createTempDirectory("tt-reserve").resolve("calls.txt")
+        val quota = TfnswQuota(DailyCallBudget(100, file, clock), virtualRateLimiter(1000), 100, reservedCalls = 40, clock = clock)
+
+        assertEquals(60, quota.screenLimit())
+        repeat(60) { assertEquals(Grant.GRANTED, quota.take(CallPriority.SCREEN)) }
+        assertEquals(Grant.BUDGET_USED, quota.take(CallPriority.SCREEN))
+        assertEquals(Grant.GRANTED, quota.take(CallPriority.ESSENTIAL), "planning and watches use the reserve")
+        assertEquals(61, quota.callsToday)
+
+        now = at(DAY, hms(18, 0)) // a quarter of the day left: a quarter of the reserve
+        assertEquals(90, quota.screenLimit())
+        assertEquals(Grant.GRANTED, quota.take(CallPriority.SCREEN))
+        repeat(38) { assertEquals(Grant.GRANTED, quota.take(CallPriority.ESSENTIAL)) }
+        assertEquals(Grant.BUDGET_USED, quota.take(CallPriority.ESSENTIAL))
+        assertEquals(100, quota.callsToday)
+    }
+
+    @Test
+    fun `a call that would queue too long is refused as busy and takes nothing`() = runTest {
+        val file = Files.createTempDirectory("tt-queue").resolve("calls.txt")
+        val quota = TfnswQuota(DailyCallBudget(1000, file, virtualClock(start)), virtualRateLimiter(1), 1000)
+        // One call a second: the fifth caller would wait 4 s.
+        val results = List(5) { async { quota.take(maxWaitMs = 3_000) } }.awaitAll()
+        assertEquals(List(4) { Grant.GRANTED } + Grant.BUSY, results)
+        assertEquals(4, quota.callsToday)
+        // Once the queue has drained, calls go through again.
+        advanceTimeBy(5_000)
+        assertEquals(Grant.GRANTED, quota.take(maxWaitMs = 3_000))
+    }
+
+    @Test
     fun `throttling responses back off exponentially with jitter`() = runTest {
         val statuses = ArrayDeque(listOf(403, 503, 429, 401))
         val fetcher = FakeFetcher { _, _ -> FetchResult.HttpError(statuses.removeFirstOrNull() ?: 403) }
@@ -171,10 +258,10 @@ class FetchPolicyTest {
         val live = live(fetcher, config)
 
         live.realtime(setOf("T1"))
-        advanceTimeBy(16_000)
+        advanceTimeBy(31_000)
         live.realtime(setOf("T1"))
         assertEquals(2, fetcher.totalCalls())
-        advanceTimeBy(16_000)
+        advanceTimeBy(31_000)
         val exhausted = live.realtime(setOf("T1"))
         assertEquals(2, fetcher.totalCalls())
         assertTrue(exhausted.feeds.single().stale, "data served after the budget is used up is stale")

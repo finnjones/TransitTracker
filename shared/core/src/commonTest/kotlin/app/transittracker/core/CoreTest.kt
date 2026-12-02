@@ -94,6 +94,33 @@ class CoreTest {
     }
 
     @Test
+    fun deleteAccountAsksTheServerThenForgetsTheJoin() = runTest {
+        val h = Harness(this)
+        h.server.on("POST", "/v1/join") { json(JoinResponse.serializer(), JoinResponse("dev-1", "tok-1")) }
+        var status = HttpStatusCode.ServiceUnavailable
+        h.server.on("DELETE", "/v1/account") { respond("", status) }
+        assertFalse(h.core.deleteAccount(), "not joined: nothing to delete")
+
+        h.core.join("CODE")
+        // The server could not do it: the phone stays joined.
+        assertFalse(h.core.deleteAccount())
+        assertTrue(h.core.joined.first())
+        assertEquals("tok-1", h.kv.get(KvKeys.DEVICE_TOKEN))
+
+        status = HttpStatusCode.NoContent
+        assertTrue(h.core.deleteAccount())
+        assertEquals(2, h.server.requestsTo("/v1/account").size)
+        assertFalse(h.core.joined.first())
+        assertNull(h.kv.get(KvKeys.DEVICE_TOKEN))
+
+        // A token the server no longer knows counts as deleted.
+        h.core.join("CODE")
+        status = HttpStatusCode.Unauthorized
+        assertTrue(h.core.deleteAccount())
+        assertFalse(h.core.joined.first())
+    }
+
+    @Test
     fun joinInvalidCodeAndServerFailure() = runTest {
         val h = Harness(this)
         var status = HttpStatusCode.BadRequest

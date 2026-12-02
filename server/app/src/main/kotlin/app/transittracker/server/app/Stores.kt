@@ -12,6 +12,7 @@ import app.transittracker.server.spi.NotificationLogEntry
 import app.transittracker.server.spi.StoredWatch
 import app.transittracker.server.spi.WatchRepository
 import org.slf4j.LoggerFactory
+import java.sql.Connection
 import java.sql.ResultSet
 import java.util.UUID
 
@@ -234,6 +235,35 @@ class SqliteDeviceStore(
         )
         if (n > 0) log.info("Device {} revoked", deviceId)
         n > 0
+    }
+
+    /**
+     * Deletes the account behind [deviceId] (`DELETE /v1/account`): every device joined with the
+     * same signed-in account, or only [deviceId] when it joined with an invite code, with their
+     * tokens, push tokens, watches and notification history; invites they used forget them.
+     * Unlike [revoke] nothing is kept. Returns the number of devices deleted.
+     */
+    fun deleteAccount(deviceId: String): Int = db.transaction { c ->
+        val ids = accountDeviceIds(c, deviceId)
+        var deleted = 0
+        for (id in ids) {
+            c.update("DELETE FROM watches WHERE device_id = ?", id)
+            c.update("DELETE FROM notifications WHERE device_id = ?", id)
+            c.update("UPDATE invites SET used_by_device = NULL WHERE used_by_device = ?", id)
+            deleted += c.update("DELETE FROM devices WHERE device_id = ?", id)
+        }
+        // Ids only: no account id or email in the log.
+        if (deleted > 0) log.info("Account deleted at the request of device {} ({} devices)", deviceId, deleted)
+        deleted
+    }
+
+    /** [deviceId] and every other device joined with the same signed-in account. */
+    fun accountDeviceIds(deviceId: String): List<String> = db.read { c -> accountDeviceIds(c, deviceId) }
+
+    private fun accountDeviceIds(c: Connection, deviceId: String): List<String> {
+        val userId = c.query("SELECT user_id FROM devices WHERE device_id = ?", deviceId) { it.getString(1) }.firstOrNull()
+            ?: return listOf(deviceId)
+        return c.query("SELECT device_id FROM devices WHERE user_id = ?", userId) { it.getString(1) }
     }
 
     /**

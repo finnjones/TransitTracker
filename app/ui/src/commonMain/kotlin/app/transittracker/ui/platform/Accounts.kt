@@ -47,6 +47,19 @@ interface AccountService {
 
     /** Signs out of the account on this phone. */
     suspend fun signOut()
+
+    /**
+     * First step of DELETE ACCOUNT: the user confirms who they are again (the platform's sign-in
+     * sheet), so a phone left unlocked cannot delete an account, and the platform will accept the
+     * deletion. [SignInResult.Success] to go on.
+     */
+    suspend fun confirmIdentity(): SignInResult
+
+    /**
+     * Deletes the account's saved data (trips, places, settings and searches kept in the account)
+     * and the account itself, then signs out. Null when done, else a plain sentence for the screen.
+     */
+    suspend fun deleteAccount(): String?
 }
 
 /** [AccountService] for previews and tests: [nextResult] is what the next [signIn] returns. */
@@ -61,6 +74,14 @@ class FakeAccountService(
         private set
     var signOuts = 0
         private set
+    var deletions = 0
+        private set
+
+    /** What the next [confirmIdentity] returns. */
+    var confirmResult: SignInResult = SignInResult.Success(Account("fake-uid", "rider@example.com", "Rider"), "fake-id-token")
+
+    /** What the next [deleteAccount] returns (null: deleted). */
+    var deleteResult: String? = null
 
     override suspend fun signIn(): SignInResult {
         signIns++
@@ -72,6 +93,17 @@ class FakeAccountService(
     override suspend fun signOut() {
         signOuts++
         state.value = null
+    }
+
+    override suspend fun confirmIdentity(): SignInResult = confirmResult
+
+    override suspend fun deleteAccount(): String? {
+        val result = deleteResult
+        if (result == null) {
+            deletions++
+            state.value = null
+        }
+        return result
     }
 }
 

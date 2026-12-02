@@ -41,7 +41,8 @@ compileSdk 37 and AGP 9.1; that is why the Gradle wrapper is on 9.x.
 
 | Flavour | Application id | Name | What it runs |
 |---|---|---|---|
-| `live` | `app.transittracker` | TransitTracker | The real core against your tt-server |
+| `live` | `app.transittracker` | TransitTracker | The real core against your tt-server; updates itself from GitHub releases |
+| `play` | `app.transittracker` | TransitTracker | The live app for Google Play: no self-updater or install permissions (`src/play/AndroidManifest.xml`). Build with `:androidApp:bundlePlayRelease`; see [docs/play-store-release.md](../docs/play-store-release.md) |
 | `demo` | `app.transittracker.demo` | TransitTracker Demo | `AppDeps.fake` on the real clock: sample trips, places, live data and journeys, no server, nothing saved between launches, no push |
 
 Both install side by side. The demo is for trying the whole UI (and for screenshots on a real
@@ -77,7 +78,11 @@ Instead of an invite code, the app signs in with Google (Firebase Authentication
    token, caches and timetable packs never leave the phone.
 
 Settings > About shows the account. **SIGN OUT** signs out and forgets the phone's join, so
-onboarding shows again; saved data stays on the phone and in the account. A phone that joined
+onboarding shows again; saved data stays on the phone and in the account. **DELETE ACCOUNT**
+(Google Play requires it) asks the user to confirm their Google account, then deletes the
+account on the server (`DELETE /v1/account`: every device of that account, with push tokens,
+watches and notification history), its documents in Firestore and the Firebase account, and
+signs out; saved data on the phone stays. A phone that joined
 with an invite code before this change keeps working, and **SIGN IN WITH GOOGLE** there links
 its saved data to the account without joining again.
 

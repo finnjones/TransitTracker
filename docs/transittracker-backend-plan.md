@@ -142,8 +142,15 @@ TrainLink) follow the same pattern.
 
 The server fetches a feed only when **(a)** a phone asks for it, or **(b)** a
 push watch that needs it is active (section 7), and never more often than its
-minimum age: 15 s for trains and metro on screen, 30 s for watches and other
-modes, 60 s for alerts.
+minimum age (`FeedDefinition`): rail trip updates 30 s for departure screens
+(phones poll every 30 s), 15 s while tracking a service or on the map, 30 s for
+watches; vehicle positions 60 s for departure screens (they only give car
+counts and occupancy there) and 15 s for tracking and the map; buses 30 s
+(60 s for watches); alerts 60 s. Where a mode has several feeds (light rail),
+a route uses only the feed that has reported it. Screen fetches stop
+`TT_RESERVED_CALLS` (10,000) short of the budget, shrinking over the day, so
+journey planning and watches keep a share; a call that would queue more than
+10 s for its per-second slot is refused rather than left waiting.
 
 | Scenario | TfNSW calls/day |
 |---|---|

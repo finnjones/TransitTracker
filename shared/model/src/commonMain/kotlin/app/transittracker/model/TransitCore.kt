@@ -31,6 +31,13 @@ interface TransitCore {
     suspend fun signIn(idToken: String): JoinResult = JoinResult.Failed("Sign-in is not supported")
     /** Forgets this phone's join (device token and id): [joined] turns false and onboarding shows again. */
     suspend fun signOut() {}
+    /**
+     * Deletes this user's account on the server (`DELETE /v1/account`: every device joined with the
+     * same account, with push tokens, watches and notification history), then forgets the join as
+     * [signOut] does. False, changing nothing on the phone, when the server could not be reached or
+     * refused; saved trips and places on the phone are not touched either way.
+     */
+    suspend fun deleteAccount(): Boolean = false
     /** Called by the front end whenever Firebase issues a new token. */
     suspend fun updatePushToken(token: String)
 

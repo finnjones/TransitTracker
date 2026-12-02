@@ -61,7 +61,17 @@ val androidEnabled: Boolean =
 // Read by the module build files as `gradle.extra["tt.android"]`.
 gradle.extra["tt.android"] = androidEnabled
 
-// Shared (Kotlin Multiplatform; JVM target, plus Android when an SDK is present, iOS later)
+// ---- iOS: also decided once, here. The iOS targets (iosArm64, iosSimulatorArm64) of the shared
+// modules and :app:ui exist only on a macOS host, where Xcode can build them. Linux (the server
+// image, deploy/Dockerfile, cloud sessions) never sees them. `-Ptt.ios=false` turns iOS off on a
+// Mac too, for a JVM/Android-only build.
+val iosEnabled: Boolean =
+    System.getProperty("os.name").lowercase().contains("mac") &&
+        providers.gradleProperty("tt.ios").orNull?.toBoolean() != false
+// Read by the module build files as `gradle.extra["tt.ios"]`.
+gradle.extra["tt.ios"] = iosEnabled
+
+// Shared (Kotlin Multiplatform; JVM target, plus Android when an SDK is present and iOS on a Mac)
 include(":shared:model")      // contracts: domain types, API payloads, TransitCore + Timetable interfaces, service-time maths
 include(":shared:timetable")  // timetable pack schema (SQLDelight), reader, departure queries
 include(":shared:core")       // TransitCore implementation: API client, polling, overlay, updater, fake

@@ -43,11 +43,11 @@ like Android ones.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | zstd on iOS (zstd-jni is JVM only; iOS has no public zstd) | Kotlin/Native `cinterop` against the official zstd C library's decompressor, built from a pinned release in the Gradle build. Alternative: have the server also offer packs as zlib/LZFSE, which iOS decompresses natively, at the cost of a server change and larger downloads |
-| D2 | Key-value store | Plain files under Application Support, same format as Android, rather than `NSUserDefaults`, so the backed-up / not-backed-up split carries over exactly |
+| D1 | zstd on iOS (zstd-jni is JVM only; iOS has no public zstd) | Kotlin/Native `cinterop` against the official zstd C library's decompressor, built from a pinned release in the Gradle build. Alternative: have the server also offer packs as zlib/LZFSE, which iOS decompresses natively, at the cost of a server change and larger downloads. **Decided: cinterop** (phase 1: `shared/core` builds zstd 1.5.7's decompressor from the checksummed release) |
+| D2 | Key-value store | Plain files under Application Support, same format as Android, rather than `NSUserDefaults`, so the backed-up / not-backed-up split carries over exactly. Phase 1: plain files and the same split, with each file a JSON object rather than Java's `.properties` format (no shared files cross platforms, and Kotlin/Native has no `Properties`) |
 | D3 | Sign in with Apple | Not needed for TestFlight. **Required for the App Store** while Google sign-in is offered (App Review guideline 4.8). Add it in phase 6 if the app goes public |
-| D4 | Minimum iOS | iOS 17 (covers almost every iPhone in use; Compose Multiplatform supports older, but there's no reason to test them) |
-| D5 | Bundle id | `app.transittracker` to match the Android package, unless taken |
+| D4 | Minimum iOS | iOS 17 (covers almost every iPhone in use; Compose Multiplatform supports older, but there's no reason to test them). **Decided: iOS 17** |
+| D5 | Bundle id | `app.transittracker` to match the Android package, unless taken. **Decided: `app.transittracker`** |
 
 ## 3. Things only a person can do
 

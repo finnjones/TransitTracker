@@ -6,8 +6,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Android target only when settings.gradle.kts found an Android SDK. iOS targets come later.
+// Android target only when settings.gradle.kts found an Android SDK; iOS targets only on a Mac.
 val androidEnabled = gradle.extra["tt.android"] == true
+val iosEnabled = gradle.extra["tt.ios"] == true
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
 kotlin {
@@ -20,6 +21,10 @@ kotlin {
             minSdk = libs.versions.android.minSdk.get().toInt()
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         }
+    }
+    if (iosEnabled) {
+        iosArm64()
+        iosSimulatorArm64()
     }
 
     sourceSets {

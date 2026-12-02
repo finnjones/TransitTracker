@@ -17,7 +17,7 @@ and [docs/transittracker-frontend-plan.md](docs/transittracker-frontend-plan.md)
 | `server:watch` | Push watch engine and FCM sender |
 | `server:app` | Ktor HTTP API, SQLite state, sign-in checks and allow list (invite codes as a fallback), `tt-admin`, wiring |
 
-Shared modules are Kotlin Multiplatform with a JVM target today; Android and iOS targets are added with the front end.
+Shared modules are Kotlin Multiplatform: a JVM target always, Android targets when an Android SDK is present (`-Ptt.android=false` turns them off), and iOS targets (`iosArm64`, `iosSimulatorArm64`) on a Mac with Xcode (`-Ptt.ios=false` turns them off). Linux builds, including the server image, never see the iOS targets. The iOS port is planned in [docs/ios-port-plan.md](docs/ios-port-plan.md).
 
 ## Build
 
@@ -25,7 +25,19 @@ Shared modules are Kotlin Multiplatform with a JVM target today; Android and iOS
 ./gradlew build
 ```
 
-Requires JDK 21. Secrets (TfNSW API key, Firebase service account) are read from the environment on the server only; never commit them.
+Requires JDK 21. On a Mac, the iOS side builds and tests with:
+
+```bash
+./gradlew :app:ui:linkDebugFrameworkIosSimulatorArm64
+```
+
+```bash
+./gradlew iosSimulatorArm64Test
+```
+
+(the first iOS build downloads Kotlin/Native's toolchain and the zstd 1.5.7 source release, checked against its SHA-256).
+
+Secrets (TfNSW API key, Firebase service account) are read from the environment on the server only; never commit them.
 
 ## Accounts
 

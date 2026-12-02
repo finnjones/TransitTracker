@@ -7,8 +7,9 @@ plugins {
     alias(libs.plugins.sqldelight)
 }
 
-// Android target only when settings.gradle.kts found an Android SDK.
+// Android target only when settings.gradle.kts found an Android SDK; iOS targets only on a Mac.
 val androidEnabled = gradle.extra["tt.android"] == true
+val iosEnabled = gradle.extra["tt.ios"] == true
 if (androidEnabled) apply(plugin = "com.android.kotlin.multiplatform.library")
 
 kotlin {
@@ -22,6 +23,14 @@ kotlin {
             compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
             // Robolectric tests of the read-only pack driver (src/androidHostTest).
             withHostTest { isIncludeAndroidResources = true }
+        }
+    }
+    if (iosEnabled) {
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            // The system SQLite, for the read-only pack driver (iosMain); iOS's own libsqlite3.
+            target.compilations.getByName("main").cinterops.create("sqlite3") {
+                definitionFile.set(project.file("src/nativeInterop/cinterop/sqlite3.def"))
+            }
         }
     }
 
@@ -46,6 +55,14 @@ kotlin {
                 // The tests write packs the way the pipeline does (JDBC SQLite + PackWriter).
                 implementation(libs.sqldelight.sqlite.driver)
                 implementation(libs.sqlite.jdbc)
+            }
+        }
+        if (iosEnabled) {
+            // iosMain opens packs with its own read-only driver over the system SQLite
+            // (platform.sqlite3). The tests write packs the way the pipeline does, through
+            // SQLDelight's native driver, then open them with that read-only driver.
+            iosTest.dependencies {
+                implementation(libs.sqldelight.native.driver)
             }
         }
     }

@@ -69,6 +69,11 @@ fun main(args: Array<String>) {
         file.writeBytes(renderShot(shot, density?.toFloat()))
         println("wrote ${file.path}")
     }
+    // Each shot's size, for comparing with screenshots taken elsewhere (iosApp/scripts/compare-screenshots.swift).
+    File(out, "shots.csv").writeText(
+        "name,widthDp,heightDp,density\n" +
+            shots.joinToString("") { "${it.name},${it.widthDp},${it.heightDp},${density ?: it.density}\n" },
+    )
 }
 
 /** Renders one catalogue [shot] at its own size, and at its own density unless [density] is given. */

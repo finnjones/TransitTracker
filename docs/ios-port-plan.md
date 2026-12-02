@@ -98,6 +98,18 @@ unchanged; the Android app still builds where an SDK is present).
 - Done when: the app builds and launches in the iPhone simulator, every screen in the debug
   gallery opens, and screenshots of the main screens match the JVM screenshot harness
   (`app/ui` screenshot task) apart from system chrome.
+- As built:
+  - The shell is UIKit (an app and scene delegate and a root view controller around
+    `ComposeUIViewController`), not SwiftUI, so the root view controller can set the status bar
+    style from the app's theme. It also handles the edge-swipe back.
+  - iOS has no usage string for notifications (the permission prompt has none), so only
+    location has one.
+  - The privacy manifest declares no tracking and the required-reason APIs. Its collected-data
+    list waits for phase 6, when the live app's data use is known.
+  - Screenshot comparison: `iosApp/README.md`. Every shot in the catalogue matches apart from
+    the system keyboard and the downscaled transition filmstrips, once the harness renders at
+    the phone's 3x. The fake live data now keeps its trips in timetable order: Kotlin/Native's
+    `HashMap` iterates differently from the JVM's, which had reordered the demo's vehicles.
 
 ### Phase 3: the live app signs in and shows real data
 

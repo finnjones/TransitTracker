@@ -7,6 +7,10 @@ out/
 
 # IDE
 .idea/
+# Xcode: per-user state (iosApp/); build output goes to iosApp/build/, covered above.
+xcuserdata/
+*.xcuserstate
+
 *.iml
 .vscode/
 local.properties

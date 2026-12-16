@@ -4,15 +4,20 @@ import app.transittracker.model.PlanTimeKind
 import app.transittracker.ui.format.formatClock
 import app.transittracker.ui.format.formatDayDate
 import app.transittracker.ui.settings.ClockFormat
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atTime
 import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 /*
  * The When part of Plan a journey (plan 5.6 step 1): LEAVE NOW, LEAVE AT or ARRIVE BY a time.
- * Times move in five-minute steps, never before the current five minutes, at most a week ahead.
+ * Times are set on a wheel (day, hour, minute in fives), never before the current five minutes,
+ * at most a week ahead.
  */
 
 enum class WhenKind(val label: String) { NOW("LEAVE NOW"), LEAVE_AT("LEAVE AT"), ARRIVE_BY("ARRIVE BY") }
@@ -37,6 +42,40 @@ fun stepTime(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Long {
 fun canStepBack(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Boolean = floorToStep(pickedMs) - deltaMinutes * MIN >= floorToStep(nowMs)
 
 fun canStepForward(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Boolean = floorToStep(pickedMs) + deltaMinutes * MIN <= floorToStep(nowMs + WEEK)
+
+// ---------------------------------------------------------------- the wheel
+
+/** Today and the seven days after it: the wheel's day column. */
+const val WHEEL_DAYS = 8
+
+/** A position of the time wheel: [day] days after today, [hour], and [minute] (a multiple of five). */
+data class WheelTime(val day: Int, val hour: Int, val minute: Int)
+
+/** Where the wheel stands for [pickedMs]. */
+@OptIn(ExperimentalTime::class)
+fun wheelTime(pickedMs: Long, nowMs: Long, zone: TimeZone): WheelTime {
+    val t = Instant.fromEpochMilliseconds(pickedMs).toLocalDateTime(zone)
+    val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
+    return WheelTime(today.daysUntil(t.date).coerceIn(0, WHEEL_DAYS - 1), t.hour, t.minute - t.minute % TIME_STEP_MINUTES)
+}
+
+/** The time a wheel position stands for, kept between the current five minutes and a week ahead. */
+@OptIn(ExperimentalTime::class)
+fun fromWheel(w: WheelTime, nowMs: Long, zone: TimeZone): Long {
+    val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
+    val ms = today.plus(w.day, DateTimeUnit.DAY).atTime(w.hour, w.minute).toInstant(zone).toEpochMilliseconds()
+    return stepTime(ms, 0, nowMs)
+}
+
+/** The day column's words: "TODAY", "TOMORROW", "FRI 13 NOV", ... */
+fun wheelDays(nowMs: Long, zone: TimeZone): List<String> =
+    List(WHEEL_DAYS) { dayWords(fromWheelUnclamped(it, nowMs, zone), nowMs, zone) }
+
+@OptIn(ExperimentalTime::class)
+private fun fromWheelUnclamped(day: Int, nowMs: Long, zone: TimeZone): Long {
+    val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
+    return today.plus(day, DateTimeUnit.DAY).atTime(12, 0).toInstant(zone).toEpochMilliseconds()
+}
 
 /** The request's time and kind: null (now) for LEAVE NOW. */
 fun planTime(kind: WhenKind, pickedMs: Long): Pair<Long?, PlanTimeKind> = when (kind) {

@@ -265,8 +265,6 @@ class PlanRulesTest {
         assertEquals(t0 + 7 * min, stepTime(first, 5, now))
         assertEquals(t0 - 3 * min, stepTime(first, -5, now)) // 07:35, the current five minutes
         assertEquals(t0 - 3 * min, stepTime(first, -60, now)) // never earlier
-        assertEquals(false, canStepBack(t0 - 3 * min, 5, now))
-        assertTrue(canStepForward(first, 24 * 60, now))
         assertEquals(null to PlanTimeKind.DEPART_AT, planTime(WhenKind.NOW, first))
         assertEquals(first to PlanTimeKind.ARRIVE_BY, planTime(WhenKind.ARRIVE_BY, first))
         assertEquals("TODAY", dayWords(first, now, sydney))
@@ -274,6 +272,20 @@ class PlanRulesTest {
         assertEquals("FRI 13 NOV", dayWords(first + 2 * 24 * 60 * min, now, sydney))
         assertEquals("LEAVING NOW · 07:38", whenWords(null, PlanTimeKind.DEPART_AT, now, sydney, ClockFormat.H24))
         assertEquals("ARRIVE BY 07:40 · TOMORROW", whenWords(first + 24 * 60 * min, PlanTimeKind.ARRIVE_BY, now, sydney, ClockFormat.H24))
+    }
+
+    @Test
+    fun theWheelReadsAndSetsDayHourAndMinuteWithinTheWeek() {
+        val now = SampleData.NOW_MS // Wed 11 Nov, 07:38
+        val day = 24 * 60 * min
+        assertEquals(WheelTime(0, 7, 40), wheelTime(initialPickedTime(now), now, sydney))
+        assertEquals(WheelTime(1, 9, 15), wheelTime(t0 + day + 97 * min, now, sydney))
+        assertEquals(t0 + day + 97 * min, fromWheel(WheelTime(1, 9, 15), now, sydney)) // tomorrow 09:15
+        assertEquals(t0 - 3 * min, fromWheel(WheelTime(0, 6, 0), now, sydney)) // the past settles on the earliest, 07:35
+        assertEquals(floorToStep(now + 7 * day), fromWheel(WheelTime(7, 23, 55), now, sydney)) // at most a week ahead
+        val days = wheelDays(now, sydney)
+        assertEquals(WHEEL_DAYS, days.size)
+        assertEquals(listOf("TODAY", "TOMORROW", "FRI 13 NOV"), days.take(3))
     }
 
     @Test

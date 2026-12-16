@@ -46,6 +46,28 @@ fun steppedStart(startSecs: Int, endSecs: Int, direction: Int): Int? =
 fun steppedEnd(startSecs: Int, endSecs: Int, direction: Int): Int? =
     snap(endSecs, WINDOW_STEP_SECS, direction).takeIf { it >= startSecs + WINDOW_STEP_SECS && it <= WINDOW_END_MAX_SECS }
 
+/**
+ * The window after its start is set to [newStart] on the wheel (snapped down to the quarter hour,
+ * at most 23:30). If the start reaches the end, the end moves along to keep the window's length,
+ * up to 23:45.
+ */
+fun windowWithStart(startSecs: Int, endSecs: Int, newStart: Int): Pair<Int, Int> {
+    val s = (newStart / WINDOW_STEP_SECS * WINDOW_STEP_SECS).coerceIn(0, WINDOW_END_MAX_SECS - WINDOW_STEP_SECS)
+    if (endSecs >= s + WINDOW_STEP_SECS) return s to endSecs
+    return s to minOf(s + (endSecs - startSecs).coerceAtLeast(WINDOW_STEP_SECS), WINDOW_END_MAX_SECS)
+}
+
+/**
+ * The window after its end is set to [newEnd] on the wheel (snapped down to the quarter hour,
+ * between 00:15 and 23:45). If the end reaches the start, the start moves back to keep the
+ * window's length, not before midnight.
+ */
+fun windowWithEnd(startSecs: Int, endSecs: Int, newEnd: Int): Pair<Int, Int> {
+    val e = (newEnd / WINDOW_STEP_SECS * WINDOW_STEP_SECS).coerceIn(WINDOW_STEP_SECS, WINDOW_END_MAX_SECS)
+    if (e >= startSecs + WINDOW_STEP_SECS) return startSecs to e
+    return maxOf(e - (endSecs - startSecs).coerceAtLeast(WINDOW_STEP_SECS), 0) to e
+}
+
 /** Lead time after one step, or null at 15 or 180 minutes. */
 fun steppedLead(leadMinutes: Int, direction: Int): Int? =
     snap(leadMinutes, LEAD_STEP_MINUTES, direction).takeIf { it in LEAD_MIN_MINUTES..LEAD_MAX_MINUTES }

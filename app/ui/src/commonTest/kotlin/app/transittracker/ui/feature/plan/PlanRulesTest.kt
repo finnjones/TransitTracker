@@ -289,6 +289,17 @@ class PlanRulesTest {
     }
 
     @Test
+    fun whenClocksGoBackTheRepeatedHourCanStillBePicked() {
+        // New York, Sun 1 Nov 2026: 01:59 EDT is followed by 01:00 EST. Now is 01:10 EST (06:10 UTC).
+        val ny = TimeZone.of("America/New_York")
+        val now = 1_793_513_400_000L // 2026-11-01T06:10:00Z
+        val est0130 = now + 20 * min // 06:30 UTC, 01:30 EST
+        assertEquals(WheelTime(0, 1, 30), wheelTime(est0130, now, ny))
+        assertEquals(est0130, fromWheel(WheelTime(0, 1, 30), now, ny)) // not 01:30 EDT, an hour ago
+        assertEquals(now + 50 * min, fromWheel(WheelTime(0, 2, 0), now, ny)) // 02:00 EST
+    }
+
+    @Test
     fun recentSearchesKeepTheNewestFirstWithoutCopies() {
         val a = RecentSearch(JourneyEnd("Home", LatLng(1.0, 1.0)), JourneyEnd("Work", LatLng(2.0, 2.0)))
         val b = RecentSearch(JourneyEnd("Gym", LatLng(3.0, 3.0)), JourneyEnd("Work", LatLng(2.0, 2.0)))

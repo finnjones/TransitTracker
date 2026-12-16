@@ -55,11 +55,18 @@ fun wheelTime(pickedMs: Long, nowMs: Long, zone: TimeZone): WheelTime {
     return WheelTime(today.daysUntil(t.date).coerceIn(0, WHEEL_DAYS - 1), t.hour, t.minute - t.minute % TIME_STEP_MINUTES)
 }
 
-/** The time a wheel position stands for, kept between the current five minutes and a week ahead. */
+/**
+ * The time a wheel position stands for, kept between the current five minutes and a week ahead.
+ * When the clocks go back, a time that comes twice is its first occurrence unless that has passed.
+ */
 @OptIn(ExperimentalTime::class)
 fun fromWheel(w: WheelTime, nowMs: Long, zone: TimeZone): Long {
     val today = Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(zone).date
-    val ms = today.plus(w.day, DateTimeUnit.DAY).atTime(w.hour, w.minute).toInstant(zone).toEpochMilliseconds()
+    val local = today.plus(w.day, DateTimeUnit.DAY).atTime(w.hour, w.minute)
+    val first = local.toInstant(zone).toEpochMilliseconds()
+    // The same wall-clock time again, after a shift back of up to two hours (in quarter hours).
+    val again = (1..8).map { first + it * 15 * MIN }.firstOrNull { Instant.fromEpochMilliseconds(it).toLocalDateTime(zone) == local }
+    val ms = if (again != null && first < floorToStep(nowMs)) again else first
     return stepTime(ms, 0, nowMs)
 }
 

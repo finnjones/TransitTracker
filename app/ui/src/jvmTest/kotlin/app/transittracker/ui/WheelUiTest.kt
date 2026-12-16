@@ -92,4 +92,111 @@ class WheelUiTest {
         waitForIdle()
         assertEquals(listOf(10, 9), offered)
     }
+
+    @Test
+    fun quickTapsEachMoveOneStep() = runComposeUiTest {
+        var picked by mutableIntStateOf(8)
+        setContent {
+            TtTheme {
+                WheelFrame { WheelColumn(24, picked, { picked = it }, "Hour", { "$it o'clock" }) { hour(it) } }
+            }
+        }
+        val hour = onNodeWithContentDescription("Hour")
+        fun doubleTap(framesApart: Int) {
+            mainClock.autoAdvance = false // the second tap lands while the first is still animating
+            hour.performTouchInput { click(Offset(centerX, height * 5f / 6f)) }
+            repeat(framesApart) { mainClock.advanceTimeByFrame() }
+            hour.performTouchInput { click(Offset(centerX, height * 5f / 6f)) }
+            mainClock.autoAdvance = true
+            waitForIdle(); mainClock.advanceTimeBy(2_000); waitForIdle()
+        }
+        doubleTap(1)
+        assertEquals(10, picked)
+        doubleTap(10)
+        assertEquals(12, picked)
+        // After a drag too.
+        hour.performTouchInput {
+            swipe(Offset(centerX, height * 5f / 6f), Offset(centerX, height * 5f / 6f - height * 2f / 3f), durationMillis = 1_500)
+        }
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        assertEquals(14, picked)
+        doubleTap(10)
+        assertEquals(16, picked)
+    }
+
+    @Test
+    fun valuesSetFromOutsideAreNeverReportedBack() = runComposeUiTest {
+        var picked by mutableIntStateOf(8)
+        val offered = mutableListOf<Int>()
+        setContent {
+            TtTheme {
+                WheelFrame { WheelColumn(24, picked, { offered += it; picked = it }, "Hour", { "$it o'clock" }) { hour(it) } }
+            }
+        }
+        val hour = onNodeWithContentDescription("Hour")
+        hour.performTouchInput {
+            swipe(Offset(centerX, height * 5f / 6f), Offset(centerX, height * 5f / 6f - height * 2f / 3f), durationMillis = 1_500)
+        }
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        assertEquals(listOf(10), offered)
+        for (frames in listOf(12, 15, 20, 25)) {
+            // The owner moves the value twice while the column is still animating (clamping, another column).
+            mainClock.autoAdvance = false
+            picked = 20
+            repeat(frames) { mainClock.advanceTimeByFrame() }
+            picked = 3
+            mainClock.autoAdvance = true
+            waitForIdle(); mainClock.advanceTimeBy(2_000); waitForIdle()
+            assertEquals(listOf(10), offered, "after $frames frames")
+            assertEquals(3, picked)
+        }
+        // And the column rests on 3: the row below offers 4.
+        hour.performTouchInput { click(Offset(centerX, height * 5f / 6f)) }
+        waitForIdle()
+        assertEquals(listOf(10, 4), offered)
+    }
+
+    @Test
+    fun quickScreenReaderStepsAreNotUndone() = runComposeUiTest {
+        var picked by mutableIntStateOf(8)
+        setContent {
+            TtTheme {
+                WheelFrame { WheelColumn(24, picked, { picked = it }, "Hour", { "$it o'clock" }) { hour(it) } }
+            }
+        }
+        val hour = onNodeWithContentDescription("Hour")
+        hour.performTouchInput {
+            swipe(Offset(centerX, height * 5f / 6f), Offset(centerX, height * 5f / 6f - height * 2f / 3f), durationMillis = 1_500)
+        }
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        assertEquals(10, picked)
+        mainClock.autoAdvance = false
+        hour.performSemanticsAction(SemanticsActions.SetProgress) { it((picked + 1).toFloat()) }
+        repeat(14) { mainClock.advanceTimeByFrame() }
+        hour.performSemanticsAction(SemanticsActions.SetProgress) { it((picked + 1).toFloat()) }
+        mainClock.autoAdvance = true
+        waitForIdle(); mainClock.advanceTimeBy(2_000); waitForIdle()
+        assertEquals(12, picked)
+    }
+
+    @Test
+    fun aSidewaysDragDoesNotStopTheColumnFollowingItsValue() = runComposeUiTest {
+        var picked by mutableIntStateOf(8)
+        setContent {
+            TtTheme {
+                WheelFrame { WheelColumn(24, picked, { picked = it }, "Hour", { "$it o'clock" }) { hour(it) } }
+            }
+        }
+        val hour = onNodeWithContentDescription("Hour")
+        hour.performTouchInput { swipe(Offset(left + 2f, centerY), Offset(right - 2f, centerY), durationMillis = 500) }
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        assertEquals(8, picked)
+        picked = 15 // from outside: the column follows, so dragging two rows lands on 17
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        hour.performTouchInput {
+            swipe(Offset(centerX, height * 5f / 6f), Offset(centerX, height * 5f / 6f - height * 2f / 3f), durationMillis = 1_500)
+        }
+        waitForIdle(); mainClock.advanceTimeBy(1_000); waitForIdle()
+        assertEquals(17, picked)
+    }
 }

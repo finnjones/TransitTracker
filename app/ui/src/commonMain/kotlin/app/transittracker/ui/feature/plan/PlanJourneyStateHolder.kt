@@ -261,7 +261,6 @@ class PlanJourneyStateHolder(
         it.copy(whenKind = kind, pickedMs = picked)
     }
 
-    /** Moves the LEAVE AT / ARRIVE BY time by [deltaMinutes] (five-minute steps, a day for the day stepper). */
     /** Sets the LEAVE AT / ARRIVE BY time from the wheel, kept between the current five minutes and a week ahead. */
     fun setPickedTime(ms: Long) = form.update { it.copy(pickedMs = stepTime(ms, 0, clock.nowMillis())) }
 

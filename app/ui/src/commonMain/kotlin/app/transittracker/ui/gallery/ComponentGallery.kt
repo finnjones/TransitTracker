@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +46,8 @@ import app.transittracker.ui.components.Stepper
 import app.transittracker.ui.components.FieldInput
 import app.transittracker.ui.components.PixelTextField
 import app.transittracker.ui.components.StepperRow
+import app.transittracker.ui.components.WheelColumn
+import app.transittracker.ui.components.WheelFrame
 import app.transittracker.ui.components.SwitchRow
 import app.transittracker.ui.components.ToggleChip
 import app.transittracker.ui.format.countdown
@@ -101,6 +104,11 @@ fun ComponentGalleryPage1() = GalleryPage {
         Stepper("5 min", {}, {}, "Less", "More", Modifier.size(width = 180.dp, height = 52.dp))
     }
     StepperRow("From", "07:15", {}, {}, "Earlier start", "Later start", valueStyle = TtTheme.type.digits30)
+    WheelFrame(Modifier.width(220.dp)) {
+        WheelColumn(24, 7, {}, "Hour", { "$it" }, Modifier.weight(1f), TtTheme.type.digits30) { it.toString().padStart(2, '0') }
+        PixelText(":", style = TtTheme.type.digits30)
+        WheelColumn(12, 3, {}, "Minute", { "${it * 5}" }, Modifier.weight(1f), TtTheme.type.digits30) { (it * 5).toString().padStart(2, '0') }
+    }
     SwitchRow("Platform changes", true, {})
     SwitchRow("Back on time", false, {})
 }

@@ -39,10 +39,6 @@ fun stepTime(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Long {
     return (floorToStep(pickedMs) + deltaMinutes * MIN).coerceIn(earliest, latest)
 }
 
-fun canStepBack(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Boolean = floorToStep(pickedMs) - deltaMinutes * MIN >= floorToStep(nowMs)
-
-fun canStepForward(pickedMs: Long, deltaMinutes: Int, nowMs: Long): Boolean = floorToStep(pickedMs) + deltaMinutes * MIN <= floorToStep(nowMs + WEEK)
-
 // ---------------------------------------------------------------- the wheel
 
 /** Today and the seven days after it: the wheel's day column. */

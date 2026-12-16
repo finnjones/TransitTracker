@@ -262,7 +262,8 @@ class PlanJourneyStateHolder(
     }
 
     /** Moves the LEAVE AT / ARRIVE BY time by [deltaMinutes] (five-minute steps, a day for the day stepper). */
-    fun stepTime(deltaMinutes: Int) = form.update { it.copy(pickedMs = stepTime(it.pickedMs, deltaMinutes, clock.nowMillis())) }
+    /** Sets the LEAVE AT / ARRIVE BY time from the wheel, kept between the current five minutes and a week ahead. */
+    fun setPickedTime(ms: Long) = form.update { it.copy(pickedMs = stepTime(ms, 0, clock.nowMillis())) }
 
     /** Puts a recent search back in the form. */
     fun useRecent(search: RecentSearch) {

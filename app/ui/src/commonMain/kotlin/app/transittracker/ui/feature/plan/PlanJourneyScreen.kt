@@ -47,7 +47,10 @@ import app.transittracker.ui.components.PixelText
 import app.transittracker.ui.components.PixelTextField
 import app.transittracker.ui.components.SectionLabel
 import app.transittracker.ui.components.SolidDivider
-import app.transittracker.ui.components.StepperRow
+import app.transittracker.ui.components.WheelColumn
+import app.transittracker.ui.components.WheelFrame
+import app.transittracker.ui.format.hourLabel
+import app.transittracker.ui.settings.ClockFormat
 import app.transittracker.ui.components.ToggleChip
 import app.transittracker.ui.components.pixelFill
 import app.transittracker.ui.format.Lamp
@@ -193,8 +196,6 @@ private fun EndRow(label: String, choice: EndChoice?, empty: String, onClick: ()
 
 @Composable
 private fun WhenSection(state: PlanFormUiState, holder: PlanJourneyStateHolder, modifier: Modifier = Modifier) {
-    val tz = TtTheme.time.timeZone
-    val fmt = TtTheme.time.clockFormat
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionLabel("WHEN")
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -202,21 +203,34 @@ private fun WhenSection(state: PlanFormUiState, holder: PlanJourneyStateHolder, 
                 ToggleChip(k.label, state.whenKind == k, { if (it) holder.setWhen(k) }, Modifier.weight(1f))
             }
         }
-        if (state.whenKind != WhenKind.NOW) {
-            val now = state.nowMs
-            StepperRow(
-                "TIME", formatClock(state.pickedMs, tz, fmt), { holder.stepTime(-TIME_STEP_MINUTES) }, { holder.stepTime(TIME_STEP_MINUTES) },
-                "Five minutes earlier", "Five minutes later", valueStyle = TtTheme.type.digits30, labelWidth = 56.dp,
-                canDecrement = canStepBack(state.pickedMs, TIME_STEP_MINUTES, now),
-                canIncrement = canStepForward(state.pickedMs, TIME_STEP_MINUTES, now),
-            )
-            StepperRow(
-                "DAY", dayWords(state.pickedMs, now, tz), { holder.stepTime(-24 * 60) }, { holder.stepTime(24 * 60) },
-                "A day earlier", "A day later", labelWidth = 56.dp,
-                canDecrement = canStepBack(state.pickedMs, 24 * 60, now),
-                canIncrement = canStepForward(state.pickedMs, 24 * 60, now),
-            )
-        }
+        if (state.whenKind != WhenKind.NOW) TimeWheel(state, holder)
+    }
+}
+
+/** DAY | HOUR : MINUTE. A time before now or past a week settles back into range. */
+@Composable
+private fun TimeWheel(state: PlanFormUiState, holder: PlanJourneyStateHolder) {
+    val tz = TtTheme.time.timeZone
+    val fmt = TtTheme.time.clockFormat
+    val now = state.nowMs
+    val at = wheelTime(state.pickedMs, now, tz)
+    val days = remember(now / 60_000, tz) { wheelDays(now, tz) }
+    fun set(w: WheelTime) = holder.setPickedTime(fromWheel(w, now, tz))
+    WheelFrame(Modifier.fillMaxWidth()) {
+        WheelColumn(
+            WHEEL_DAYS, at.day, { set(at.copy(day = it)) }, "Day", { days[it].lowercase() },
+            Modifier.weight(1.6f), TtTheme.type.label13Bold,
+        ) { days[it] }
+        WheelColumn(
+            24, at.hour, { set(at.copy(hour = it)) }, "Hour", { hourLabel(it, fmt) },
+            Modifier.weight(1f), if (fmt == ClockFormat.H24) TtTheme.type.digits30 else TtTheme.type.title20,
+        ) { hourLabel(it, fmt) }
+        PixelText(":", style = TtTheme.type.digits30)
+        WheelColumn(
+            60 / TIME_STEP_MINUTES, at.minute / TIME_STEP_MINUTES, { set(at.copy(minute = it * TIME_STEP_MINUTES)) },
+            "Minutes", { "${it * TIME_STEP_MINUTES} minutes past" },
+            Modifier.weight(1f), TtTheme.type.digits30,
+        ) { (it * TIME_STEP_MINUTES).toString().padStart(2, '0') }
     }
 }
 

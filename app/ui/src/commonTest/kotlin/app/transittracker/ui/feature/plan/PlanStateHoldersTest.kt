@@ -122,13 +122,28 @@ class PlanStateHoldersTest {
         assertEquals("Work", h.state.first { it.from?.end?.name == "Work" }.from!!.end.name)
         h.swap()
         h.setWhen(WhenKind.ARRIVE_BY)
-        h.stepTime(20)
+        h.setPickedTime(SampleData.NOW_MS / 60_000 * 60_000 + 22 * 60_000)
         val route = assertNotNull(h.find())
         assertEquals(home, route.from)
         assertEquals(work, route.to)
         assertEquals(PlanTimeKind.ARRIVE_BY, route.timeKind)
         assertEquals(SampleData.NOW_MS / 60_000 * 60_000 + 22 * 60_000, route.timeMs) // 07:40 + 20 min
         assertEquals(listOf(RecentSearch(home, work)), recents.recent.value)
+    }
+
+    @Test
+    fun theWheelSetsAnyTimeInRangeAndClampsThePast() = runTest {
+        val deps = AppDeps.fake()
+        val h = form(deps, backgroundScope, from = FakeSetup.HOME, to = FakeSetup.WORK)
+        h.state.first { it.canFind }
+        h.setWhen(WhenKind.LEAVE_AT)
+        val t0 = SampleData.NOW_MS / 60_000 * 60_000 // 07:38
+        h.setPickedTime(t0 - 60 * 60_000) // an hour ago
+        val earliest = floorToStep(deps.clock.nowMillis()) // the current five minutes
+        assertEquals(earliest, h.state.first { it.pickedMs < t0 }.pickedMs)
+        val tomorrow0915 = t0 + 24 * 60 * 60_000 + 97 * 60_000
+        h.setPickedTime(tomorrow0915)
+        assertEquals(tomorrow0915, assertNotNull(h.find()).timeMs)
     }
 
     @Test

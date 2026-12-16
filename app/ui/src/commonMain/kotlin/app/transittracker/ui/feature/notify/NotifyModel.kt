@@ -35,18 +35,6 @@ private fun snap(value: Int, step: Int, direction: Int): Int =
     if (direction > 0) (value / step + 1) * step else ((value + step - 1) / step - 1) * step
 
 /**
- * The window start after one step ([direction] +1 later, -1 earlier), or null at the limit. The
- * start stays on the quarter hour (a value off the grid snaps onto it), from 00:00, and at least
- * one step before [endSecs].
- */
-fun steppedStart(startSecs: Int, endSecs: Int, direction: Int): Int? =
-    snap(startSecs, WINDOW_STEP_SECS, direction).takeIf { it >= 0 && it <= endSecs - WINDOW_STEP_SECS }
-
-/** The window end after one step, or null at the limit: at least one step after [startSecs], at most 23:45. */
-fun steppedEnd(startSecs: Int, endSecs: Int, direction: Int): Int? =
-    snap(endSecs, WINDOW_STEP_SECS, direction).takeIf { it >= startSecs + WINDOW_STEP_SECS && it <= WINDOW_END_MAX_SECS }
-
-/**
  * The window after its start is set to [newStart] on the wheel (snapped down to the quarter hour,
  * at most 23:30). If the start reaches the end, the end moves along to keep the window's length,
  * up to 23:45.

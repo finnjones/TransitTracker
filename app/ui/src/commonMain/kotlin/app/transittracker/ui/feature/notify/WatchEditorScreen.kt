@@ -40,6 +40,10 @@ import app.transittracker.ui.components.PixelText
 import app.transittracker.ui.components.SolidDivider
 import app.transittracker.ui.components.StatusLamp
 import app.transittracker.ui.components.StepperRow
+import app.transittracker.ui.components.WheelColumn
+import app.transittracker.ui.components.WheelFrame
+import app.transittracker.ui.format.hourLabel
+import app.transittracker.ui.settings.ClockFormat
 import app.transittracker.ui.components.SwitchRow
 import app.transittracker.ui.components.pixelFill
 import app.transittracker.ui.format.Lamp
@@ -65,7 +69,7 @@ fun WatchEditorScreen(route: Route.WatchEditor) {
         WatchEditorActions(
             back = { nav.back() },
             days = holder::setDays,
-            stepStart = holder::stepStart, stepEnd = holder::stepEnd, stepLead = holder::stepLead, stepThreshold = holder::stepThreshold,
+            setStart = holder::setStart, setEnd = holder::setEnd, stepLead = holder::stepLead, stepThreshold = holder::stepThreshold,
             cancel = holder::setNotifyCancel, platform = holder::setNotifyPlatform,
             alerts = holder::setNotifyAlerts, recovered = holder::setNotifyRecovered,
             sendTest = holder::sendTest, save = holder::save,
@@ -78,8 +82,8 @@ fun WatchEditorScreen(route: Route.WatchEditor) {
 class WatchEditorActions(
     val back: () -> Unit = {},
     val days: (Set<Int>) -> Unit = {},
-    val stepStart: (Int) -> Unit = {},
-    val stepEnd: (Int) -> Unit = {},
+    val setStart: (Int) -> Unit = {},
+    val setEnd: (Int) -> Unit = {},
     val stepLead: (Int) -> Unit = {},
     val stepThreshold: (Int) -> Unit = {},
     val cancel: (Boolean) -> Unit = {},
@@ -166,16 +170,10 @@ private fun EditorBody(state: WatchEditorState, actions: WatchEditorActions, mod
                     "SERVICES LEAVING " + (state.ticket?.from ?: "").uppercase(),
                     color = c.textSecondary, size = LabelSize.L10, modifier = Modifier.semantics { heading() },
                 )
-                StepperRow(
-                    "From", clockOfSecs(state.startSecs), { actions.stepStart(-1) }, { actions.stepStart(1) },
-                    "Earlier start", "Later start", valueStyle = TtTheme.type.digits30,
-                    canDecrement = state.canStartEarlier, canIncrement = state.canStartLater,
-                )
-                StepperRow(
-                    "Until", clockOfSecs(state.endSecs), { actions.stepEnd(-1) }, { actions.stepEnd(1) },
-                    "Earlier end", "Later end", valueStyle = TtTheme.type.digits30,
-                    canDecrement = state.canEndEarlier, canIncrement = state.canEndLater,
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    WindowWheel("FROM", "Start", state.startSecs, actions.setStart, Modifier.weight(1f))
+                    WindowWheel("UNTIL", "End", state.endSecs, actions.setEnd, Modifier.weight(1f))
+                }
                 StepperRow(
                     "Start early", minutesWords(state.leadMinutes), { actions.stepLead(-1) }, { actions.stepLead(1) },
                     "Less lead time", "More lead time",
@@ -202,6 +200,28 @@ private fun EditorBody(state: WatchEditorState, actions: WatchEditorActions, mod
             PixelButton(actions.askDelete, Modifier.fillMaxWidth().flapRow(5), kind = ButtonKind.SECONDARY, enabled = !state.busy) { color ->
                 PixelText("DELETE WATCH", style = TtTheme.type.label12Bold, color = if (state.busy) color else c.stop)
             }
+        }
+    }
+}
+
+/** One end of the departure window: HOUR : MINUTE, in quarter hours. */
+@Composable
+private fun WindowWheel(label: String, spokenName: String, secs: Int, set: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val fmt = TtTheme.time.clockFormat
+    val hour = secs / 3600
+    val quarter = secs % 3600 / WINDOW_STEP_SECS
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Label(label, color = TtTheme.colors.textSecondary, size = LabelSize.L10)
+        WheelFrame(Modifier.fillMaxWidth()) {
+            WheelColumn(
+                24, hour, { set(it * 3600 + quarter * WINDOW_STEP_SECS) }, "$spokenName hour", { hourLabel(it, fmt) },
+                Modifier.weight(1f), if (fmt == ClockFormat.H24) TtTheme.type.digits30 else TtTheme.type.title20,
+            ) { hourLabel(it, fmt) }
+            PixelText(":", style = TtTheme.type.digits30)
+            WheelColumn(
+                3600 / WINDOW_STEP_SECS, quarter, { set(hour * 3600 + it * WINDOW_STEP_SECS) },
+                "$spokenName minutes", { "${it * 15} minutes past" }, Modifier.weight(1f), TtTheme.type.digits30,
+            ) { (it * 15).toString().padStart(2, '0') }
         }
     }
 }

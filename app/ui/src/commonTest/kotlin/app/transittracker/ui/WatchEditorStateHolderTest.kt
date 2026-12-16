@@ -119,20 +119,20 @@ class WatchEditorStateHolderTest {
     // ---------------------------------------------------------------- editing
 
     @Test
-    fun theSteppersStopAtTheirLimits() = runTest {
+    fun theWheelsKeepTheWindowValidAndTheSteppersStopAtTheirLimits() = runTest {
         val deps = AppDeps.fake()
-        deps.seed(existing.copy(windowStartSecs = 7 * 3600 + 45 * 60, windowEndSecs = 8 * 3600))
+        deps.seed(existing.copy(windowStartSecs = 7 * 3600, windowEndSecs = 7 * 3600 + 45 * 60))
         val h = holder(deps.core, Route.WatchEditor(watchId = "m"), backgroundScope)
-        var s = h.ready()
-        assertFalse(s.canStartLater) // already one step before the end
-        h.stepStart(1)
-        assertEquals(7 * 3600 + 45 * 60, h.state.value.startSecs)
-        h.stepEnd(1)
-        s = h.state.value
-        assertEquals(8 * 3600 + 15 * 60, s.endSecs)
-        assertTrue(h.state.value.canStartLater)
-        h.stepStart(-1)
-        assertEquals(7 * 3600 + 30 * 60, h.state.value.startSecs)
+        h.ready()
+        h.setStart(17 * 3600) // past the end: the end follows, keeping 45 minutes
+        assertEquals(17 * 3600, h.state.value.startSecs)
+        assertEquals(17 * 3600 + 45 * 60, h.state.value.endSecs)
+        h.setEnd(18 * 3600 + 30 * 60)
+        assertEquals(17 * 3600, h.state.value.startSecs)
+        assertEquals(18 * 3600 + 30 * 60, h.state.value.endSecs)
+        h.setEnd(6 * 3600) // before the start: the start follows
+        assertEquals(6 * 3600 - 90 * 60, h.state.value.startSecs)
+        assertEquals(6 * 3600, h.state.value.endSecs)
         h.stepLead(1)
         assertEquals(60, h.state.value.leadMinutes)
         h.stepThreshold(-1)

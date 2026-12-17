@@ -12,6 +12,7 @@ import app.transittracker.ui.format.countdown
 import app.transittracker.ui.format.countdownMmSs
 import app.transittracker.ui.format.formatClock
 import app.transittracker.ui.format.formatDayDate
+import app.transittracker.ui.format.hourLabel
 import app.transittracker.ui.format.occupancyPresentation
 import app.transittracker.ui.format.parseLineColor
 import app.transittracker.ui.format.platformPresentation
@@ -91,6 +92,15 @@ class FormatTest {
         assertEquals("7:38 PM", formatClock(now + 12 * 3_600_000, sydney, ClockFormat.H12))
         assertEquals("12:08 AM", formatClock(now + (16 * 60 + 30) * 60_000L, sydney, ClockFormat.H12))
         assertEquals("WED 11 NOV", formatDayDate(now, sydney))
+    }
+
+    @Test
+    fun wheelHourLabelsFollowTheClockSetting() {
+        assertEquals("08", hourLabel(8, ClockFormat.H24))
+        assertEquals("00", hourLabel(0, ClockFormat.H24))
+        assertEquals("12 AM", hourLabel(0, ClockFormat.H12))
+        assertEquals("12 PM", hourLabel(12, ClockFormat.H12))
+        assertEquals("8 PM", hourLabel(20, ClockFormat.H12))
     }
 
     @Test

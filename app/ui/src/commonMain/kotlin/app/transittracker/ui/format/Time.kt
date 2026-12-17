@@ -26,6 +26,12 @@ fun formatClock(epochMs: Long, zone: TimeZone, format: ClockFormat = ClockFormat
     }
 }
 
+/** An hour on a time wheel: "08" (24 h) or "8 AM" (12 h; midnight is "12 AM", noon "12 PM"). */
+fun hourLabel(hour: Int, format: ClockFormat): String = when (format) {
+    ClockFormat.H24 -> hour.toString().padStart(2, '0')
+    ClockFormat.H12 -> ((hour % 12).let { if (it == 0) 12 else it }).toString() + if (hour < 12) " AM" else " PM"
+}
+
 /** Header date, e.g. "WED 11 NOV". */
 @OptIn(ExperimentalTime::class)
 fun formatDayDate(epochMs: Long, zone: TimeZone): String {

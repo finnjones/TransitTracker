@@ -79,10 +79,6 @@ data class WatchEditorState(
     }
     val canSave: Boolean get() = !loading && !missing && !busy && problem == null
 
-    val canStartEarlier: Boolean get() = steppedStart(startSecs, endSecs, -1) != null
-    val canStartLater: Boolean get() = steppedStart(startSecs, endSecs, 1) != null
-    val canEndEarlier: Boolean get() = steppedEnd(startSecs, endSecs, -1) != null
-    val canEndLater: Boolean get() = steppedEnd(startSecs, endSecs, 1) != null
     val canLeadLess: Boolean get() = steppedLead(leadMinutes, -1) != null
     val canLeadMore: Boolean get() = steppedLead(leadMinutes, 1) != null
     val canThresholdLower: Boolean get() = steppedThreshold(thresholdMinutes, -1) != null
@@ -217,8 +213,11 @@ class WatchEditorStateHolder(
     private fun edit(change: (WatchEditorState) -> WatchEditorState) = mutable.update { if (it.loading || it.missing) it else change(it) }
 
     fun setDays(days: Set<Int>) = edit { it.copy(days = days) }
-    fun stepStart(direction: Int) = edit { s -> steppedStart(s.startSecs, s.endSecs, direction)?.let { s.copy(startSecs = it) } ?: s }
-    fun stepEnd(direction: Int) = edit { s -> steppedEnd(s.startSecs, s.endSecs, direction)?.let { s.copy(endSecs = it) } ?: s }
+    /** From, set on its wheel; Until moves along if From reaches it. */
+    fun setStart(secs: Int) = edit { s -> windowWithStart(s.startSecs, s.endSecs, secs).let { (a, b) -> s.copy(startSecs = a, endSecs = b) } }
+
+    /** Until, set on its wheel; From moves back if Until reaches it. */
+    fun setEnd(secs: Int) = edit { s -> windowWithEnd(s.startSecs, s.endSecs, secs).let { (a, b) -> s.copy(startSecs = a, endSecs = b) } }
     fun stepLead(direction: Int) = edit { s -> steppedLead(s.leadMinutes, direction)?.let { s.copy(leadMinutes = it) } ?: s }
     fun stepThreshold(direction: Int) = edit { s -> steppedThreshold(s.thresholdMinutes, direction)?.let { s.copy(thresholdMinutes = it) } ?: s }
     fun setNotifyCancel(on: Boolean) = edit { it.copy(notifyCancel = on) }

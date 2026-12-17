@@ -98,6 +98,10 @@ SwitchRow(label, checked, onCheckedChange, modifier, enabled, divider = true)
 StepperButton(icon, label, onClick, modifier, enabled)
 Stepper(value, onDecrement, onIncrement, decrementLabel, incrementLabel, modifier, valueStyle = type.title20, canDecrement, canIncrement)
 StepperRow(label, value, onDecrement, onIncrement, decrementLabel, incrementLabel, …, labelWidth = 92.dp)
+WheelFrame(modifier) { WheelColumn(…); PixelText(":"); WheelColumn(…) }   // a time wheel: 3 rows of 48 dp, band behind the middle
+WheelColumn(count, selected, onSelected, label, spoken, modifier, style = type.title20) { i -> text }
+  // drag, flick or tap a neighbour; reports the row it rests on, then settles on `selected` (the owner may clamp).
+  // Screen readers adjust it as a slider. Use for times; keep steppers for small ranges (lead time, late by).
 DayToggle(letter, selected, onSelectedChange, contentDescription, modifier)
 DayToggleRow(selectedDays: Set<Int> /* ISO, 1 = Monday */, onChange)
 ToggleChip(text, selected, onSelectedChange, modifier)

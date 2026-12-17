@@ -35,16 +35,26 @@ private fun snap(value: Int, step: Int, direction: Int): Int =
     if (direction > 0) (value / step + 1) * step else ((value + step - 1) / step - 1) * step
 
 /**
- * The window start after one step ([direction] +1 later, -1 earlier), or null at the limit. The
- * start stays on the quarter hour (a value off the grid snaps onto it), from 00:00, and at least
- * one step before [endSecs].
+ * The window after its start is set to [newStart] on the wheel (snapped down to the quarter hour,
+ * at most 23:30). If the start reaches the end, the end moves along to keep the window's length,
+ * up to 23:45.
  */
-fun steppedStart(startSecs: Int, endSecs: Int, direction: Int): Int? =
-    snap(startSecs, WINDOW_STEP_SECS, direction).takeIf { it >= 0 && it <= endSecs - WINDOW_STEP_SECS }
+fun windowWithStart(startSecs: Int, endSecs: Int, newStart: Int): Pair<Int, Int> {
+    val s = (newStart / WINDOW_STEP_SECS * WINDOW_STEP_SECS).coerceIn(0, WINDOW_END_MAX_SECS - WINDOW_STEP_SECS)
+    if (endSecs >= s + WINDOW_STEP_SECS) return s to endSecs
+    return s to minOf(s + (endSecs - startSecs).coerceAtLeast(WINDOW_STEP_SECS), WINDOW_END_MAX_SECS)
+}
 
-/** The window end after one step, or null at the limit: at least one step after [startSecs], at most 23:45. */
-fun steppedEnd(startSecs: Int, endSecs: Int, direction: Int): Int? =
-    snap(endSecs, WINDOW_STEP_SECS, direction).takeIf { it >= startSecs + WINDOW_STEP_SECS && it <= WINDOW_END_MAX_SECS }
+/**
+ * The window after its end is set to [newEnd] on the wheel (snapped down to the quarter hour,
+ * between 00:15 and 23:45). If the end reaches the start, the start moves back to keep the
+ * window's length, not before midnight.
+ */
+fun windowWithEnd(startSecs: Int, endSecs: Int, newEnd: Int): Pair<Int, Int> {
+    val e = (newEnd / WINDOW_STEP_SECS * WINDOW_STEP_SECS).coerceIn(WINDOW_STEP_SECS, WINDOW_END_MAX_SECS)
+    if (e >= startSecs + WINDOW_STEP_SECS) return startSecs to e
+    return maxOf(e - (endSecs - startSecs).coerceAtLeast(WINDOW_STEP_SECS), 0) to e
+}
 
 /** Lead time after one step, or null at 15 or 180 minutes. */
 fun steppedLead(leadMinutes: Int, direction: Int): Int? =

@@ -265,8 +265,6 @@ class PlanRulesTest {
         assertEquals(t0 + 7 * min, stepTime(first, 5, now))
         assertEquals(t0 - 3 * min, stepTime(first, -5, now)) // 07:35, the current five minutes
         assertEquals(t0 - 3 * min, stepTime(first, -60, now)) // never earlier
-        assertEquals(false, canStepBack(t0 - 3 * min, 5, now))
-        assertTrue(canStepForward(first, 24 * 60, now))
         assertEquals(null to PlanTimeKind.DEPART_AT, planTime(WhenKind.NOW, first))
         assertEquals(first to PlanTimeKind.ARRIVE_BY, planTime(WhenKind.ARRIVE_BY, first))
         assertEquals("TODAY", dayWords(first, now, sydney))
@@ -274,6 +272,31 @@ class PlanRulesTest {
         assertEquals("FRI 13 NOV", dayWords(first + 2 * 24 * 60 * min, now, sydney))
         assertEquals("LEAVING NOW · 07:38", whenWords(null, PlanTimeKind.DEPART_AT, now, sydney, ClockFormat.H24))
         assertEquals("ARRIVE BY 07:40 · TOMORROW", whenWords(first + 24 * 60 * min, PlanTimeKind.ARRIVE_BY, now, sydney, ClockFormat.H24))
+    }
+
+    @Test
+    fun theWheelReadsAndSetsDayHourAndMinuteWithinTheWeek() {
+        val now = SampleData.NOW_MS // Wed 11 Nov, 07:38
+        val day = 24 * 60 * min
+        assertEquals(WheelTime(0, 7, 40), wheelTime(initialPickedTime(now), now, sydney))
+        assertEquals(WheelTime(1, 9, 15), wheelTime(t0 + day + 97 * min, now, sydney))
+        assertEquals(t0 + day + 97 * min, fromWheel(WheelTime(1, 9, 15), now, sydney)) // tomorrow 09:15
+        assertEquals(t0 - 3 * min, fromWheel(WheelTime(0, 6, 0), now, sydney)) // the past settles on the earliest, 07:35
+        assertEquals(floorToStep(now + 7 * day), fromWheel(WheelTime(7, 23, 55), now, sydney)) // at most a week ahead
+        val days = wheelDays(now, sydney)
+        assertEquals(WHEEL_DAYS, days.size)
+        assertEquals(listOf("TODAY", "TOMORROW", "FRI 13 NOV"), days.take(3))
+    }
+
+    @Test
+    fun whenClocksGoBackTheRepeatedHourCanStillBePicked() {
+        // New York, Sun 1 Nov 2026: 01:59 EDT is followed by 01:00 EST. Now is 01:10 EST (06:10 UTC).
+        val ny = TimeZone.of("America/New_York")
+        val now = 1_793_513_400_000L // 2026-11-01T06:10:00Z
+        val est0130 = now + 20 * min // 06:30 UTC, 01:30 EST
+        assertEquals(WheelTime(0, 1, 30), wheelTime(est0130, now, ny))
+        assertEquals(est0130, fromWheel(WheelTime(0, 1, 30), now, ny)) // not 01:30 EDT, an hour ago
+        assertEquals(now + 50 * min, fromWheel(WheelTime(0, 2, 0), now, ny)) // 02:00 EST
     }
 
     @Test

@@ -129,7 +129,7 @@ vehicle on a track (section 3.3), without B's scenery or its loss of density.
 | Two resolutions only | Art and sprites at 1 dot; small text at half a dot. Nothing else, so the screen never looks like mixed zoom levels. The one exception is the vehicle that crosses the screen in a page transition, which is drawn double size |
 | Minimum text sizes | Labels 11 sp, rows 15 sp, names 17 sp, countdown 60 sp or more |
 | Contrast | Every text colour at least 4.5 : 1 on its ground (section 2.4 lists the calculated values) |
-| Touch targets | 48 dp or more, including steppers, day toggles and list rows |
+| Touch targets | 48 dp or more, including steppers, wheel rows, day toggles and list rows |
 | Font scaling | Honour the Android font-size setting. Sizes step up in whole pixel multiples; layouts wrap rather than clip. Tested at 1.0, 1.3 and 2.0 |
 | Readable long text | Alert descriptions and help text use the pixel text face at 15 sp with 22 sp line height. If that fails the reading test in section 7 at font scale 1.3, long text alone falls back to the system sans-serif |
 | Motion always has a still form | Under the system reduce-motion setting or battery saver, vehicles stop animating but stay in the right place, and page transitions become cuts. No information is available only in motion |
@@ -609,7 +609,7 @@ then save, not something you assemble by hand.
 | Field | How it is filled |
 |---|---|
 | From, To | A saved place (one tap), an address, a station or stop, or WHERE I AM |
-| When | LEAVE NOW, LEAVE AT a time, or ARRIVE BY a time |
+| When | LEAVE NOW, LEAVE AT a time, or ARRIVE BY a time, set on a day / hour / minute wheel |
 | Swap | One button reverses From and To |
 
 Recent searches sit underneath for one-tap repeats.
@@ -821,8 +821,8 @@ case and worth saying.
   07:15–08:00 · late by 5 min") with a pause switch; one-off "this train"
   watches under TODAY; a "3 of 10" slot count because the server allows ten per
   device.
-- **Editor:** the trip as a ticket; seven day toggles; From / Until steppers
-  for the departure window; lead time; "late by" threshold; switches for
+- **Editor:** the trip as a ticket; seven day toggles; From / Until wheels
+  (hour and quarter hour) for the departure window; lead time; "late by" threshold; switches for
   cancelled, platform changes, line alerts and back on time; SEND TEST and
   SAVE WATCH.
 - **Banners:** notifications not allowed (ALLOW); push not available on the

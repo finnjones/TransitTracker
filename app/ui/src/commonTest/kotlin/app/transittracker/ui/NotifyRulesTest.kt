@@ -15,12 +15,12 @@ import app.transittracker.ui.feature.notify.failureWords
 import app.transittracker.ui.feature.notify.isPaused
 import app.transittracker.ui.feature.notify.pausedWords
 import app.transittracker.ui.feature.notify.slotWords
-import app.transittracker.ui.feature.notify.steppedEnd
 import app.transittracker.ui.feature.notify.steppedLead
-import app.transittracker.ui.feature.notify.steppedStart
 import app.transittracker.ui.feature.notify.steppedThreshold
 import app.transittracker.ui.feature.notify.tripStationNames
 import app.transittracker.ui.feature.notify.watchSummary
+import app.transittracker.ui.feature.notify.windowWithEnd
+import app.transittracker.ui.feature.notify.windowWithStart
 import app.transittracker.ui.feature.notify.windowWords
 import app.transittracker.model.SavedTrip
 import app.transittracker.model.TripLeg
@@ -120,28 +120,24 @@ class NotifyRulesTest {
         assertEquals(mapOf("S" to "Strathfield", "C" to "Central"), tripStationNames(listOf(trip)))
     }
 
-    // ---------------------------------------------------------------- stepping limits
+    // ---------------------------------------------------------------- the From / Until wheels
 
     @Test
-    fun theWindowStartMovesInQuarterHoursAndStaysBeforeTheEnd() {
-        assertEquals(hm(7, 30), steppedStart(hm(7, 15), hm(8, 0), 1))
-        assertEquals(hm(7, 0), steppedStart(hm(7, 15), hm(8, 0), -1))
-        assertNull(steppedStart(0, hm(8, 0), -1)) // not before midnight
-        assertEquals(hm(7, 45), steppedStart(hm(7, 30), hm(8, 0), 1))
-        assertNull(steppedStart(hm(7, 45), hm(8, 0), 1)) // would reach the end
-        // Off the grid it snaps onto it.
-        assertEquals(hm(7, 15), steppedStart(hm(7, 20), hm(8, 0), -1))
-        assertEquals(hm(7, 30), steppedStart(hm(7, 20), hm(8, 0), 1))
+    fun movingTheStartKeepsTheWindowValidAndPushesTheEndAlong() {
+        assertEquals(hm(7, 30) to hm(8, 0), windowWithStart(hm(7, 15), hm(8, 0), hm(7, 30)))
+        assertEquals(hm(17, 0) to hm(17, 45), windowWithStart(hm(7, 0), hm(7, 45), hm(17, 0))) // past the end: the end follows
+        assertEquals(hm(23, 30) to WINDOW_END_MAX_SECS, windowWithStart(hm(7, 0), hm(8, 0), hm(23, 45))) // not past 23:30
+        assertEquals(hm(7, 15) to hm(8, 0), windowWithStart(hm(7, 30), hm(8, 0), hm(7, 20))) // onto the quarter hour
+        assertEquals(0 to hm(8, 0), windowWithStart(hm(7, 0), hm(8, 0), 0))
     }
 
     @Test
-    fun theWindowEndMovesInQuarterHoursAndStaysAfterTheStart() {
-        assertEquals(hm(8, 15), steppedEnd(hm(7, 15), hm(8, 0), 1))
-        assertEquals(hm(7, 45), steppedEnd(hm(7, 15), hm(8, 0), -1))
-        assertNull(steppedEnd(hm(7, 15), hm(7, 30), -1)) // a window is at least one step
-        assertEquals(WINDOW_END_MAX_SECS, steppedEnd(hm(7, 15), hm(23, 30), 1))
-        assertNull(steppedEnd(hm(7, 15), WINDOW_END_MAX_SECS, 1)) // not past 23:45
-        assertEquals(hm(15, 0), steppedEnd(hm(7, 15), hm(14, 50), 1))
+    fun movingTheEndKeepsTheWindowValidAndPushesTheStartAlong() {
+        assertEquals(hm(7, 0) to hm(9, 30), windowWithEnd(hm(7, 0), hm(8, 0), hm(9, 30)))
+        assertEquals(hm(5, 0) to hm(6, 0), windowWithEnd(hm(7, 0), hm(8, 0), hm(6, 0))) // before the start: the start follows
+        assertEquals(0 to hm(0, 15), windowWithEnd(hm(7, 0), hm(8, 0), 0)) // a window is at least one quarter hour
+        assertEquals(hm(7, 0) to WINDOW_END_MAX_SECS, windowWithEnd(hm(7, 0), hm(8, 0), hm(23, 59))) // not past 23:45
+        assertEquals(hm(7, 0) to hm(14, 45), windowWithEnd(hm(7, 0), hm(8, 0), hm(14, 50)))
     }
 
     @Test

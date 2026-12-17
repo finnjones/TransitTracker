@@ -93,7 +93,7 @@ object PlanShots {
                 h.choosePlace(FakeSetup.places.byId(FakeSetup.HOME), Field.FROM)
                 h.choosePlace(FakeSetup.places.byId(FakeSetup.WORK), Field.TO)
                 h.setWhen(WhenKind.ARRIVE_BY)
-                h.stepTime(80)
+                h.setPickedTime(SampleData.NOW_MS / 60_000 * 60_000 + 82 * 60_000) // 09:00
             }
         },
         Shot("plan-form-search") {

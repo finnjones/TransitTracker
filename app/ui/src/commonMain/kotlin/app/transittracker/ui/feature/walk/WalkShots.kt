@@ -1,15 +1,24 @@
 package app.transittracker.ui.feature.walk
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import app.transittracker.ui.app.AppDeps
 import app.transittracker.ui.app.AppPage
 import app.transittracker.ui.app.PagePreview
+import app.transittracker.ui.components.PixelText
 import app.transittracker.ui.gallery.SampleData
 import app.transittracker.ui.gallery.Shot
 import app.transittracker.ui.nav.JourneyEnd
 import app.transittracker.ui.nav.Route
 import app.transittracker.ui.theme.DayColors
+import app.transittracker.ui.theme.TtTheme
 
 /**
  * Screenshots of the walk (All steps, and the Journey page's walk rows) with the recorded Bondi
@@ -33,6 +42,21 @@ object WalkShots {
         Route.JourneyDetail(JourneyEnd(from.name, from.position), JourneyEnd(to.name, to.position), itinerary)
     }
 
+    /** Capital C beside the letters it was mistaken for, in each Pixelify weight (row15 400, name17 600, title22 700). */
+    @Composable
+    private fun capitalC() {
+        val lines = listOf("Cross Glenayr Ave", "Oross Glenayr Ave", "Central · Chatswood · Coogee", "OCO COC GCG")
+        val type = TtTheme.type
+        Column(
+            Modifier.fillMaxSize().background(TtTheme.colors.screen).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (style in listOf(type.name17, type.row15, type.title22)) {
+                for (line in lines) PixelText(line, style = style)
+            }
+        }
+    }
+
     val shots: List<Shot> = listOf(
         Shot("walk-steps") { page(steps) },
         Shot("walk-steps-day", DayColors) { page(steps) },
@@ -41,5 +65,6 @@ object WalkShots {
         Shot("walk-steps-change") { page(steps.copy(line = null)) },
         Shot("plan-journey-walk") { page(journey) },
         Shot("plan-journey-walk-large", fontScale = 1.3f) { page(journey) },
+        Shot("type-capital-c", heightDp = 360) { capitalC() },
     )
 }

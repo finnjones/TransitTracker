@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Patches the bundled Pixelify Sans files for legibility. Idempotent; edits the files in place.
 
-Pixelify Sans (SIL OFL 1.1) is the app's face for names and rows. Two things in the original
+Pixelify Sans (SIL OFL 1.1) is the app's face for names and rows. Several things in the original
 make station names hard to read at phone sizes:
 
 1. Capital B has four rounded corners and a middle bar that does not reach the stem, so it
    reads as a G or an 8: "Berowra" looks like "Gerowra". It is redrawn here with a full-height
    stem (as the font's own D and P have) and a bar that joins the stem, giving two counters.
-2. Capital Z is a mirrored S and reads as a 2: "Zetland" looks like "2etland". It is redrawn
+2. Capital C closes up until its mouth is narrower than one cell, so it reads as an O: "Cross"
+   looks like "Oross", "Central" like "Oentral". It is redrawn with a full-height stem, two
+   full-width bars and a square terminal turning in from the end of each, leaving the right side
+   open for three cells.
+3. Capital Z is a mirrored S and reads as a 2: "Zetland" looks like "2etland". It is redrawn
    with two full bars and a stepped diagonal.
-3. The round brackets bulge to a point in the middle and read as curly braces:
+4. The round brackets bulge to a point in the middle and read as curly braces:
    "(CC BY 4.0)" looks like "{CC BY 4.0}". They are redrawn as a straight stroke with turned
    ends, one cell narrower.
-4. The standard ligatures join "fi", "fl" and "ff" into shapes that read as other letters:
+5. The standard ligatures join "fi", "fl" and "ff" into shapes that read as other letters:
    "Strathfield" looks like "StrathAeld". The `liga` (and `dlig`) features are switched off for
    every script, so the letters are always drawn separately on every platform.
 
@@ -31,7 +35,7 @@ from fontTools.ttLib import TTFont
 FONT_DIR = Path(__file__).resolve().parents[2] / "app/ui/src/commonMain/composeResources/font"
 FILES = ["pixelify_sans_400.ttf", "pixelify_sans_600.ttf", "pixelify_sans_700.ttf"]
 FAMILY = "TT Pixelify"
-NOTE = "Modified from Pixelify Sans 1.000 for TransitTracker: B, Z and round brackets redrawn, standard ligatures off."
+NOTE = "Modified from Pixelify Sans 1.000 for TransitTracker: B, C, Z and round brackets redrawn, standard ligatures off."
 
 
 def contours(font, name):
@@ -75,6 +79,35 @@ def redraw_z(font):
         (x[3], y[3]), (x[3], y[4]), (x[4], y[4]), (x[4], bar_top), (left, bar_top), (left, top),
         (right, top), (right, y[3]), (x[4], y[3]), (x[4], y[2]), (x[3], y[2]), (x[3], y[1]),
         (x[2], y[1]), (x[2], bar_bottom), (right, bar_bottom), (right, bottom),
+    ]
+    replace_glyph(font, name, [outline], left)
+    return True
+
+
+def redraw_c(font):
+    """Full-height stem, full-width bars and turned-in terminals around a wide-open mouth. Returns False when already done."""
+    name = font.getBestCmap()[ord("C")]
+    shape = contours(font, name)
+    if len(shape) == 1 and len(shape[0]) == 12:
+        return False
+    if len(shape) != 1 or len(shape[0]) != 20:
+        raise SystemExit(f"unexpected C outline in {font.reader.file.name}: {shape}")
+    xs = sorted({x for x, _ in shape[0]})
+    ys = sorted({y for _, y in shape[0]})
+    if len(xs) != 6 or len(ys) != 8:
+        raise SystemExit(f"unexpected C outline in {font.reader.file.name}: {shape}")
+    # xs: left, cut corner, stem's inner edge, right stroke's inner edge, cut corner, right.
+    left, stem, inner_right, right = xs[0], xs[2], xs[3], xs[5]
+    # ys: bottom, cut corner, bottom bar's inner edge, mouth, mouth, top bar's inner edge, cut corner, top.
+    bottom, low_corner, bar_bottom, bar_top, high_corner, top = ys[0], ys[1], ys[2], ys[-3], ys[-2], ys[-1]
+    # The cut corners sit one cell in from the top and bottom; the five cells between them are the
+    # grid. Each terminal fills one cell, leaving the three middle cells open.
+    cell = (high_corner - low_corner) / 5
+    low_end, high_end = round(low_corner + cell), round(high_corner - cell)
+    outline = [
+        (left, bottom), (left, top), (right, top), (right, high_end), (inner_right, high_end),
+        (inner_right, bar_top), (stem, bar_top), (stem, bar_bottom), (inner_right, bar_bottom),
+        (inner_right, low_end), (right, low_end), (right, bottom),
     ]
     replace_glyph(font, name, [outline], left)
     return True
@@ -173,10 +206,10 @@ def main():
     for file in FILES:
         path = FONT_DIR / file
         font = TTFont(path)
-        done = [redraw_b(font), redraw_z(font), redraw_brackets(font), ligatures_off(font), rename(font)]
+        done = [redraw_b(font), redraw_c(font), redraw_z(font), redraw_brackets(font), ligatures_off(font), rename(font)]
         if any(done):
             font.save(path)
-        print(f"{file}: B={done[0]} Z={done[1]} brackets={done[2]} ligatures off={done[3]} renamed={done[4]}")
+        print(f"{file}: B={done[0]} C={done[1]} Z={done[2]} brackets={done[3]} ligatures off={done[4]} renamed={done[5]}")
 
 
 if __name__ == "__main__":

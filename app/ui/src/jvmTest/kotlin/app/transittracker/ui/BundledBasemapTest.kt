@@ -77,4 +77,30 @@ class BundledBasemapTest {
         // TfNSW names that stretch (from the 17th point to the end) Roscoe Street itself.
         assertEquals("Roscoe Street", WalkStreets(map, path).along(path.cumulative[16], path.length))
     }
+
+    @Test
+    fun tunnelsAndMotorwaysHaveNoNames() {
+        runBlocking { BasemapStore.load() }
+        val map = assertNotNull(BasemapStore.state.value, "the bundled base map did not load")
+        val names = (0 until map.size).mapNotNull { map.nameOf(it) }.toSet()
+        for (name in listOf("Cross City Tunnel", "Lane Cove Tunnel", "Sydney Harbour Tunnel", "NorthConnex", "Cahill Expressway")) {
+            assertTrue(name !in names, "a feature is named $name")
+        }
+    }
+
+    @Test
+    fun aWalkOverATunnelDoesNotCrossIt() {
+        runBlocking { BasemapStore.load() }
+        val map = assertNotNull(BasemapStore.state.value, "the bundled base map did not load")
+        fun crossings(from: LatLng, to: LatLng): List<String> {
+            val path = MapPath(listOf(MapProjection.Sydney.project(from), MapProjection.Sydney.project(to)))
+            return WalkStreets(map, path).crossings().map { it.street }
+        }
+        val william = crossings(LatLng(-33.8745, 151.2135), LatLng(-33.8752, 151.2215))
+        assertTrue(william.none { "Tunnel" in it }, "along William Street: $william")
+        val elizabeth = crossings(LatLng(-33.8700, 151.2100), LatLng(-33.8790, 151.2090))
+        assertTrue(elizabeth.none { "Tunnel" in it }, "along Elizabeth Street: $elizabeth")
+        val surryHills = crossings(LatLng(-33.8840, 151.2070), LatLng(-33.8850, 151.2190))
+        assertTrue(surryHills.none { it == "Eastern Distributor" }, "east from Central: $surryHills")
+    }
 }

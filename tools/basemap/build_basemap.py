@@ -28,6 +28,8 @@ Then every distinct street name on a line of its own, "N<name>", numbered from 0
 A road line (M, S, L) that has a name ends with a tab and the name's number in base 36, for
 example "L<polyline>\t1z" (a tab cannot occur in an encoded polyline). Names containing a tab or
 a line break are dropped. Format 1 (no names, header "TTBASEMAP 1") is still read by the app.
+A way in a tunnel, on a bridge, on a layer other than 0, covered, or a motorway (or its link) is
+drawn but gets no name, because a walker cannot cross or follow it at street level.
 
 Usage:
   python3 tools/basemap/build_basemap.py \\
@@ -236,6 +238,21 @@ def clean_name(name):
     return name
 
 
+def at_street_level(tags):
+    """False for a way a walker cannot cross or follow on the street: a tunnel, a bridge, a
+    non-zero layer, a covered way, a motorway or a motorway link."""
+    if tags.get("tunnel", "no") != "no" or tags.get("bridge", "no") != "no":
+        return False
+    if tags.get("covered") == "yes" or tags.get("highway") in ("motorway", "motorway_link"):
+        return False
+    try:
+        if float(tags.get("layer", "0")) != 0:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
 def read_roads(path):
     """OSM highways in the area by rank: yields (rank letter, [(x, y)] in metres, name or None)."""
     import osmium
@@ -249,7 +266,8 @@ def read_roads(path):
         if len(pts) < 2 or not any(inside(la, lo) for la, lo in pts):
             continue
         counts[rank] += 1
-        yield rank, simplify([project(la, lo) for la, lo in pts], ROAD_TOLERANCE_M[rank]), clean_name(wy.tags.get("name"))
+        name = clean_name(wy.tags.get("name")) if at_street_level(wy.tags) else None
+        yield rank, simplify([project(la, lo) for la, lo in pts], ROAD_TOLERANCE_M[rank]), name
     print("  roads: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
 
 
@@ -316,7 +334,7 @@ def main():
         emit("R", xy)
 
     text = "\n".join(lines) + "\n"
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     print("  " + ", ".join(f"{k} {v}" for k, v in sorted(stats.items())))
     features = len(lines) - 1 - len(names)

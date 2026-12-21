@@ -67,6 +67,15 @@ object PixelIcons {
     val Briefcase = PixelIconData(12, 12, "M4 1h4v1h-4z M4 2h1v1h-1z M7 2h1v1h-1z M0 3h12v3h-12z M0 6h5v1h-5z M7 6h5v1h-5z M0 7h12v4h-12z")
     val Pin = MapPin
 
+    // Walking (12 x 12): the turns, stairs, the lift and a crossing
+    val TurnStraight = PixelIconData(12, 12, "M5 0h2v1h-2z M4 1h4v1h-4z M3 2h6v1h-6z M2 3h8v1h-8z M1 4h10v1h-10z M5 5h2v7h-2z")
+    val TurnLeft = PixelIconData(12, 12, "M0 4h1v2h-1z M1 3h1v4h-1z M2 2h1v6h-1z M3 1h1v8h-1z M4 4h6v2h-6z M8 6h2v6h-2z")
+    val TurnRight = PixelIconData(12, 12, "M11 4h1v2h-1z M10 3h1v4h-1z M9 2h1v6h-1z M8 1h1v8h-1z M2 4h6v2h-6z M2 6h2v6h-2z")
+    val TurnBack = PixelIconData(12, 12, "M8 2h2v10h-2z M2 1h8v2h-8z M2 3h2v4h-2z M0 7h6v1h-6z M1 8h4v1h-4z M2 9h2v1h-2z")
+    val Stairs = PixelIconData(12, 12, "M0 9h3v3h-3z M3 6h3v6h-3z M6 3h3v9h-3z M9 0h3v12h-3z")
+    val Lift = PixelIconData(12, 12, "M0 0h12v1h-12z M0 11h12v1h-12z M0 1h1v10h-1z M11 1h1v10h-1z M5 2h2v1h-2z M4 3h4v1h-4z M3 4h6v1h-6z M3 7h6v1h-6z M4 8h4v1h-4z M5 9h2v1h-2z")
+    val Crossing = PixelIconData(12, 12, "M1 0h2v12h-2z M5 0h2v12h-2z M9 0h2v12h-2z")
+
     /** The lamp shape for a status [lamp]. */
     fun lamp(lamp: Lamp): PixelIconData = when (lamp) {
         Lamp.CIRCLE -> LampCircle

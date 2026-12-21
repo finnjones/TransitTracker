@@ -1,6 +1,9 @@
 package app.transittracker.ui.gallery
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import app.transittracker.ui.feature.alerts.AlertsShots
 import app.transittracker.ui.feature.follow.FollowShots
 import app.transittracker.ui.feature.home.HomeShots
@@ -12,6 +15,7 @@ import app.transittracker.ui.feature.plan.PlanShots
 import app.transittracker.ui.feature.service.ServiceShots
 import app.transittracker.ui.feature.settings.SettingsShots
 import app.transittracker.ui.feature.timetable.TimetableShots
+import app.transittracker.ui.feature.walk.WalkShots
 import app.transittracker.ui.settings.ClockFormat
 import app.transittracker.ui.sprites.FixedSpriteClock
 import app.transittracker.ui.theme.DayColors
@@ -24,7 +28,7 @@ import kotlinx.datetime.TimeZone
 
 /**
  * One named screenshot: [content] rendered at [widthDp] x [heightDp] (a phone, 390 x 844, by
- * default) and [density] inside a [TtTheme] with [colors], a fixed sprite clock at [tick], Sydney
+ * default) and [density] (with [fontScale]) inside a [TtTheme] with [colors], a fixed sprite clock at [tick], Sydney
  * time and the 24 h clock. Screens that run on `AppDeps.fake()` render the same every time
  * (fixed clock, fake data).
  */
@@ -36,18 +40,23 @@ class Shot(
     val widthDp: Int = 390,
     val heightDp: Int = 844,
     val density: Float = 2f,
+    /** The system font size (1 = normal, 2 = the largest the layouts hold at). */
+    val fontScale: Float = 1f,
     val content: @Composable () -> Unit,
 )
 
 /** Wraps [shot] in its theme; used by the JVM harness and the debug gallery. */
 @Composable
 fun ShotContent(shot: Shot) {
-    TtTheme(
-        colors = shot.colors,
-        motion = TtMotion(reduceMotion = shot.reduceMotion),
-        time = TtTime(ClockFormat.H24, SYDNEY),
-        spriteClock = FixedSpriteClock(shot.tick),
-    ) { shot.content() }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, shot.fontScale)) {
+        TtTheme(
+            colors = shot.colors,
+            motion = TtMotion(reduceMotion = shot.reduceMotion),
+            time = TtTime(ClockFormat.H24, SYDNEY),
+            spriteClock = FixedSpriteClock(shot.tick),
+        ) { shot.content() }
+    }
 }
 
 internal val SYDNEY: TimeZone = TimeZone.of("Australia/Sydney")
@@ -85,7 +94,7 @@ object Screenshots {
     /** Every shot: the design system, the shell and transitions, then each feature's. */
     val all: List<Shot> by lazy {
         val list = designSystem + AppShots.shots + HomeShots.shots + FollowShots.shots + TimetableShots.shots + ServiceShots.shots +
-            PlanShots.shots + PlacesShots.shots + AlertsShots.shots + NotifyShots.shots + MapShots.shots +
+            PlanShots.shots + WalkShots.shots + PlacesShots.shots + AlertsShots.shots + NotifyShots.shots + MapShots.shots +
             OnboardingShots.shots + SettingsShots.shots
         val dupes = list.groupBy { it.name }.filterValues { it.size > 1 }.keys
         require(dupes.isEmpty()) { "duplicate screenshot names: $dupes" }

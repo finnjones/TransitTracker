@@ -94,6 +94,29 @@ data class LegPoint(
 )
 
 @Serializable
+enum class WalkTurn { STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, U_TURN }
+
+@Serializable
+enum class WalkStepKind { PATH, STAIRS, ESCALATOR, LIFT, RAMP, LIGHTS }
+
+@Serializable
+enum class WalkLevel { SAME, UP, DOWN }
+
+/** One instruction of a walk, as the planner gave it. */
+@Serializable
+data class WalkStep(
+    @ProtoNumber(1) val turn: WalkTurn = WalkTurn.STRAIGHT,
+    @ProtoNumber(2) val kind: WalkStepKind = WalkStepKind.PATH,
+    @ProtoNumber(3) val level: WalkLevel = WalkLevel.SAME,
+    /** A real street or place name as the planner wrote it ("Roscoe Street"); null when it gave none. */
+    @ProtoNumber(4) val street: String? = null,
+    @ProtoNumber(5) val meters: Int = 0,
+    @ProtoNumber(6) val seconds: Int = 0,
+    /** Index into the decoded [ItineraryLeg.path] where the step starts. */
+    @ProtoNumber(7) val pathIndex: Int = 0,
+)
+
+@Serializable
 data class ItineraryLeg(
     @ProtoNumber(1) val kind: LegKind,
     @ProtoNumber(2) val from: LegPoint,
@@ -102,6 +125,8 @@ data class ItineraryLeg(
     @ProtoNumber(5) val distanceM: Int? = null,
     /** Encoded polyline (precision 5) of the leg's path, when the planner gives one. */
     @ProtoNumber(6) val path: String? = null,
+    /** WALK only: the walk in steps, in order; empty when the planner gave none. */
+    @ProtoNumber(7) val steps: List<WalkStep> = emptyList(),
 
     // ---- RIDE only ----
     @ProtoNumber(10) val mode: Mode? = null,

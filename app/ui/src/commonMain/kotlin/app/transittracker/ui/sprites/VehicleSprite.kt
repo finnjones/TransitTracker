@@ -157,6 +157,8 @@ fun WalkerSprite(
     modifier: Modifier = Modifier,
     facing: Facing = Facing.RIGHT,
     scale: Int = 1,
+    /** Draws the figure in this one colour (the label colour on a PRIMARY button); null for its own colours. */
+    solid: Color? = null,
 ) {
     val sheet = SpriteSheet.WALKER
     val images = rememberSpriteImages(sheet)
@@ -166,7 +168,7 @@ fun WalkerSprite(
     val reduce = TtTheme.motion.reduceMotion
     val outline = if (c.outlineSprites) c.spriteOutline else null
     Canvas(modifier.clearAndSetSemantics { }.size(dot * (sheet.frameWidth * scale), dot * (sheet.frameHeight * scale))) {
-        drawSpriteFrame(sheet, images, walkerFrame(pose, clock, reduce), 0f, 0f, dot.px * scale, c.text, SpriteLook.NORMAL, outline, facing == Facing.LEFT)
+        drawSpriteFrame(sheet, images, walkerFrame(pose, clock, reduce), 0f, 0f, dot.px * scale, c.text, SpriteLook.NORMAL, outline, facing == Facing.LEFT, solid)
     }
 }
 

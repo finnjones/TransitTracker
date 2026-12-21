@@ -12,6 +12,7 @@ import app.transittracker.model.PlanTimeKind
 import app.transittracker.model.ServiceDetail
 import app.transittracker.model.ServiceRef
 import app.transittracker.model.StopCall
+import app.transittracker.ui.feature.walk.WalkSamples
 import app.transittracker.ui.gallery.SampleData
 import app.transittracker.ui.nav.JourneyEnd
 import app.transittracker.ui.planning.FakeJourneyPlanner
@@ -73,6 +74,23 @@ class PlanRulesTest {
         )
         assertEquals(listOf(3, 14, 7, 11, 6, 11, 2), stripParts(t).map { it.minutes })
         assertEquals(LiveState(app.transittracker.ui.format.Lamp.TRIANGLE, "T9 4 MIN LATE · CHANGE STILL OK", app.transittracker.ui.theme.ColorRole.CAUTION, "the T9 is 4 minutes late, the change still works"), liveState(t))
+    }
+
+    @Test
+    fun walksCarryTheirLeg() {
+        val walk = journeyTimeline(WalkSamples.journey(t0)).steps[1]
+        assertTrue(walk is Step.Walk)
+        assertEquals(WalkSamples.toStop, walk.leg)
+
+        val itinerary = bondi().first()
+        val legs = itinerary.legs
+        val t = journeyTimeline(itinerary)
+        assertEquals(2, t.connections.size)
+        val rideIdx = legs.indices.filter { legs[it].kind == LegKind.RIDE }
+        for ((k, c) in t.connections.withIndex()) {
+            val between = (rideIdx[k] + 1 until rideIdx[k + 1]).map { legs[it] }.single { it.kind == LegKind.WALK }
+            assertEquals(between, c.walkLeg)
+        }
     }
 
     @Test

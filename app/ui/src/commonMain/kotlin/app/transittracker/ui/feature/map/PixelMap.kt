@@ -92,6 +92,12 @@ private const val GRID_DOTS = 13
  *
  * Taps: [onStationTap], [onVehicleTap] (with a 48 dp target), else [onEmptyTap]. For the screen
  * reader the map is one image described by [description], with [actions] as custom actions.
+ *
+ * A [still] map is a picture: no pan, zoom or taps and no zoom buttons; it always fits
+ * [MapScene.focus] (exactly, not grown to a minimum size). The OpenStreetMap credit stays.
+ *
+ * [MapScene.streetLabels] are drawn over the lines, before the station labels, each on a plate;
+ * a name that would cover a station label, a badge, a marker or another name is dropped.
  */
 @Composable
 fun PixelMap(
@@ -108,6 +114,7 @@ fun PixelMap(
     actions: List<Pair<String, () -> Unit>> = emptyList(),
     showAllLabel: String? = null,
     showBasemap: Boolean = true,
+    still: Boolean = false,
 ) {
     val c = TtTheme.colors
     val type = TtTheme.type
@@ -127,6 +134,10 @@ fun PixelMap(
     val captions = remember(scene.vehicles, type, measurer) {
         scene.vehicles.mapNotNull { v -> v.caption?.let { v.id to measurer.measure(it, type.label10Bold.copy(letterSpacing = 1.sp)) } }.toMap()
     }
+    val streetNames = remember(scene.streetLabels, type, measurer) {
+        scene.streetLabels.map { measurer.measure(it.name.uppercase(), type.label10, maxLines = 1) }
+    }
+    val creditSize = remember(type, measurer) { measurer.measure(CREDIT, type.label10, maxLines = 1).size }
     val rasters = remember { RasterCache() }
     // The base map (water, roads, railways) loads once per process; the grid shows until then.
     val basemap by BasemapStore.state.collectAsState()
@@ -136,7 +147,7 @@ fun PixelMap(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val topInsetDots = with(density) { (topInsetDp.toPx() / dot.px).roundToInt() }
     val bottomInsetDots = with(density) { (bottomInsetDp.toPx() / dot.px).roundToInt() }
-    val controlsWidthPx = with(density) { (48.dp + 16.dp + 8.dp).toPx() }
+    val controlsWidthPx = if (still) 0f else with(density) { (48.dp + 16.dp + 8.dp).toPx() }
     val buttons = if (showAllLabel != null) 4 else 3
     val controlsHeightPx = with(density) { (topInsetDp + 16.dp + 52.dp * buttons + 8.dp * (buttons - 1)).toPx() }
 
@@ -145,18 +156,19 @@ fun PixelMap(
     fun fitCamera(s: MapScene, all: Boolean = false): MapCamera {
         val (w, h) = viewDots()
         val box = ((if (all) null else s.focus) ?: s.bounds ?: MapBox(-500.0, -500.0, 500.0, 500.0)).let {
-            if (it.width < 400 && it.height < 400) it.grow(400.0) else it
+            if (!still && it.width < 400 && it.height < 400) it.grow(400.0) else it
         }
-        val margin = 24
+        // A still map's focus brings its own room (a walk's is grown by 40 m): only half the Locate ring is kept clear.
+        val margin = if (still) 8 else 24
         // The zoom buttons cover a column on the right: keep what is fitted out from under them.
         val controlsDots = (controlsWidthPx / dot.px).roundToInt()
         return MapCamera.fit(
             box, w, h, limitsFor(s, w, h), marginDots = margin, marginTop = margin + topInsetDots, marginBottom = margin + bottomInsetDots,
-            marginRight = controlsDots + margin / 2,
+            marginRight = if (still) margin else controlsDots + margin / 2,
         )
     }
 
-    fun cameraNow(): MapCamera = camera ?: fitCamera(currentScene)
+    fun cameraNow(): MapCamera = camera?.takeIf { !still } ?: fitCamera(currentScene)
 
     val sem = Modifier.semantics {
         contentDescription = description
@@ -168,7 +180,7 @@ fun PixelMap(
             Modifier
                 .fillMaxSize()
                 .then(sem)
-                .pointerInput(Unit) {
+                .then(if (still) Modifier else Modifier.pointerInput(Unit) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val (w, h) = viewDots()
                         val s = currentScene
@@ -177,8 +189,8 @@ fun PixelMap(
                         cam = cam.panBy(pan.x / dot.px.toDouble(), pan.y / dot.px.toDouble())
                         camera = cam.clampTo(s.bounds?.grow(2_000.0))
                     }
-                }
-                .pointerInput(Unit) {
+                })
+                .then(if (still) Modifier else Modifier.pointerInput(Unit) {
                     detectTapGestures { pos ->
                         val (w, h) = viewDots()
                         val hit = hitTest(currentScene, cameraNow(), w, h, dot.px.toFloat(), pos, 24.dp.toPx(), clock.nowMillis(), reduce)
@@ -188,7 +200,7 @@ fun PixelMap(
                             else -> onEmptyTap?.invoke()
                         }
                     }
-                },
+                }),
         ) {
             val dotPx = dot.px.toFloat()
             val (w, h) = viewDots()
@@ -205,10 +217,17 @@ fun PixelMap(
             val vehicleBoxes = drawVehicles(scene, spots, cam, w, h, dotPx, c, spriteClock.frame(2, reduce))
             // The zoom controls, and your position (labels and badges keep off it).
             val youBox = scene.you?.let { cam.toDots(it, w, h) }?.let { p -> Box((p.ix - 8) * dotPx, (p.iy - 8) * dotPx, (p.ix + 8) * dotPx, (p.iy + 8) * dotPx) }
-            val obstacles = listOfNotNull(Box(size.width - controlsWidthPx, 0f, size.width, controlsHeightPx), youBox)
-            drawLabels(scene, cam, w, h, labels, badges, markers, obstacles, captions, vehicleBoxes, dotPx, c)
+            val controlsBox = if (still) null else Box(size.width - controlsWidthPx, 0f, size.width, controlsHeightPx)
+            val obstacles = listOfNotNull(controlsBox, youBox)
+            // The OpenStreetMap credit: street names keep out from under it.
+            val creditBox = if (base == null) null else {
+                val bottom = size.height - (8.dp + bottomInsetDp).toPx()
+                val left = 8.dp.toPx()
+                Box(left, bottom - creditSize.height - 4.dp.toPx(), left + creditSize.width + 8.dp.toPx(), bottom)
+            }
+            drawLabels(scene, cam, w, h, labels, badges, streetNames, markers, obstacles, captions, vehicleBoxes, dotPx, c, listOfNotNull(creditBox))
         }
-        Column(
+        if (!still) Column(
             Modifier.align(Alignment.TopEnd).padding(top = 16.dp + topInsetDp, end = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -226,7 +245,7 @@ fun PixelMap(
             Box(
                 Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + bottomInsetDp)
                     .pixelFill(c.screen.copy(alpha = 0.8f)).padding(horizontal = 4.dp, vertical = 2.dp),
-            ) { Label("© OPENSTREETMAP", color = c.textSecondary, size = LabelSize.L10) }
+            ) { Label(CREDIT, color = c.textSecondary, size = LabelSize.L10) }
         }
         if (scene.schematic) {
             Box(
@@ -552,6 +571,9 @@ private fun measureLabels(stations: List<SceneStation>, m: TextMeasurer, t: TtTy
         )
     }
 
+/** OpenStreetMap's credit (ODbL), on every map that draws the base map. */
+private const val CREDIT = "© OPENSTREETMAP"
+
 /** Labels with this priority or lower (your stops) are placed before the lines' badges. */
 private const val BADGE_AFTER_PRIORITY = 1
 
@@ -562,35 +584,44 @@ private fun DrawScope.drawLabels(
     h: Int,
     labels: Map<String, MeasuredLabel>,
     badges: Map<String, TextLayoutResult>,
+    streetNames: List<TextLayoutResult>,
     markers: Map<String, Box>,
     obstacles: List<Box>,
     captions: Map<String, TextLayoutResult>,
     vehicles: Map<String, Box>,
     dotPx: Float,
     c: TtColors,
+    /** Boxes only the street names keep off (the map's credit). */
+    streetObstacles: List<Box>,
 ) {
     val padX = 4 * dotPx
     val padY = 2.5f * dotPx
     val minorNames = cam.metresPerDot <= MINOR_LABEL_MAX_MPD
+    val bounds = Box(0f, 0f, size.width, size.height)
+    val gap = 3 * dotPx
     val requests = ArrayList<LabelRequest>()
     for (s in scene.stations) {
         if (s.minor && !minorNames) continue
         val l = labels[s.id] ?: continue
         val anchor = markers[s.id] ?: continue
         val (lw, lh) = labelSize(l, padX, padY, dotPx)
-        val sides = if (l.flag != null) listOf(LabelSide.BELOW, LabelSide.ABOVE, LabelSide.RIGHT, LabelSide.LEFT) else DEFAULT_SIDES
+        var sides = if (l.flag != null) listOf(LabelSide.BELOW, LabelSide.ABOVE, LabelSide.RIGHT, LabelSide.LEFT) else DEFAULT_SIDES
+        if (l.flag != null && s.flagAvoids.isNotEmpty()) {
+            val line = s.flagAvoids.map { p -> cam.toDots(p, w, h).let { it.x.toFloat() * dotPx to it.y.toFloat() * dotPx } }
+            sides = sidesClearOf(anchor, lw, lh, sides, gap, bounds, line, scene.lineWidthDots * dotPx / 2)
+        }
         requests += LabelRequest(s.id, anchor, lw, lh, s.priority, sides)
     }
-    val bounds = Box(0f, 0f, size.width, size.height)
     // Minor stops' notches sit inside the line: names may cover them.
     val minorIds = scene.stations.filter { it.minor }.map { it.id }.toSet()
     val blocking = markers.filterKeys { it !in minorIds }.values.toList()
-    val gap = 3 * dotPx
     // Your stops first, then the lines' route badges, then every other name in the room left.
     val (first, rest) = requests.partition { it.priority <= BADGE_AFTER_PRIORITY }
     val placedFirst = placeLabels(first, bounds, blocking, obstacles + vehicles.values, gap)
     val badgeBoxes = placeBadges(scene, cam, w, h, badges, bounds, blocking + placedFirst.values + obstacles + vehicles.values, dotPx)
     val placed = placedFirst + placeLabels(rest, bounds, blocking, obstacles + vehicles.values + placedFirst.values + badgeBoxes.values, gap)
+    // Street names, over the lines and under the station labels, in the room the rest leave.
+    drawStreetLabels(scene, cam, w, h, streetNames, bounds, placed.values + badgeBoxes.values + blocking + obstacles + vehicles.values + streetObstacles, dotPx, c)
     for ((id, b) in placed) {
         val l = labels[id] ?: continue
         drawStationLabel(l, b, padX, padY, dotPx, c)
@@ -612,6 +643,45 @@ private fun DrawScope.drawLabels(
             drawText(text, c.of(role), Offset(b.left, b.top))
             break
         }
+    }
+}
+
+/** Padding of a street name's plate, in dots: across, and above and below the name. */
+private const val STREET_PAD_X = 2
+private const val STREET_PAD_Y = 1
+
+/**
+ * Street names ([MapScene.streetLabels], measured as [names]) centred on their points, each on a
+ * plate of the screen colour, where [placeStreetLabels] finds them room clear of [taken].
+ */
+private fun DrawScope.drawStreetLabels(
+    scene: MapScene,
+    cam: MapCamera,
+    w: Int,
+    h: Int,
+    names: List<TextLayoutResult>,
+    bounds: Box,
+    taken: List<Box>,
+    dotPx: Float,
+    c: TtColors,
+) {
+    if (scene.streetLabels.isEmpty()) return
+    // Plates a whole, even number of dots across and down, so a plate centred on a dot starts on one.
+    fun evenDots(px: Int, pad: Int): Float {
+        val dots = kotlin.math.ceil(px / dotPx).toInt() + 2 * pad
+        return (dots + dots % 2) * dotPx
+    }
+    val sizes = names.map { evenDots(it.size.width, STREET_PAD_X) to evenDots(it.size.height, STREET_PAD_Y) }
+    val at: (MapPoint) -> Pair<Float, Float> = { p -> cam.toDots(p, w, h).let { it.ix * dotPx to it.iy * dotPx } }
+    for (placed in placeStreetLabels(scene.streetLabels, sizes, at, taken, bounds)) {
+        val text = names[placed.index]
+        val b = placed.box
+        val left = floor(b.left / dotPx) * dotPx
+        val top = floor(b.top / dotPx) * dotPx
+        drawRect(c.screen, Offset(left, top), Size(b.width, b.height))
+        val x = left + floor((b.width - text.size.width) / 2 / dotPx) * dotPx
+        val y = top + floor((b.height - text.size.height) / 2 / dotPx) * dotPx
+        drawText(text, c.textSecondary, Offset(x, y))
     }
 }
 
@@ -676,7 +746,7 @@ private fun labelSize(l: MeasuredLabel, padX: Float, padY: Float, dotPx: Float):
     val detail = l.detail?.size
     val w = max(name.width, detail?.width ?: 0).toFloat()
     val h = name.height + (detail?.let { it.height + dotPx } ?: 0f)
-    return w to h.toFloat()
+    return w to h
 }
 
 private fun DrawScope.drawStationLabel(l: MeasuredLabel, b: Box, padX: Float, padY: Float, dotPx: Float, c: TtColors) {

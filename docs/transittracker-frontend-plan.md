@@ -465,6 +465,7 @@ of active alerts on the user's own trips.
 | Plan a journey | Choose a start, an end and a time | new `searchPlaces`; `stopsNear` | F2b |
 | Journey options | Recommended ways to make the journey, compared | new `plan` | F2b |
 | One journey | Every walk, ride and change with its times; save it as a route | new `plan`; `saveTrip` | F2b |
+| All steps | One walk of a journey line by line, on a still map with street names | none (the walk leg is in the route) | Walk stage 1 |
 | Edit a saved route | Rename, folder, line filter, legs by hand | `linesAt`, `saveTrip` | F2 |
 | Saved places | Save addresses and the stops within walking distance of each | `stopsNear`, `linesAt` | F2 |
 | Manage trips | Reorder, rename, folder, delete | `reorderTrips`, `saveTrip`, `deleteTrip` | F2 |
@@ -655,6 +656,16 @@ Rules for walking and changes:
 | Live data moves the margins | If the first service runs late, the spare time at the next change shrinks on screen. When a connection can no longer be made, the journey says so and offers the next one |
 | Walk times come from the planner | They follow real footpaths and station layouts, not straight lines |
 | Honest about coverage | A ride on a mode without live data yet (buses at first) is marked TIMETABLE, so a journey can be part live and part timetabled |
+| A walk with a path is explained | Under its minutes and metres a walk row shows a one-line summary with street names ("Along Roscoe St, left into O'Brien St, then cross Glenayr Ave"), when there is one, and a small still map of the path (120 dp, no street names). The walk to the first ride, of 50 m or more, also gets a SEE THE WALK button. Tapping the map or the button opens All steps. A change whose walk has a path shows the summary under its margin and opens All steps when tapped. A walk without a path looks as before. Design: `docs/superpowers/specs/2026-12-18-walk-to-your-stop-design.md` 3.1 |
+
+**All steps** (design 3.3) is the whole of one walk: a header with ALL STEPS, the
+distance and minutes, the stop's name and the line badge of the ride it leads to;
+a still map 240 dp high, north up, with the path, the stop (flagged YOUR STOP when
+a ride follows) and at most five street names (the only map in the app with
+street names); then each line of the walk as a bordered row with an icon, the
+sentence, a grey detail line and the metres (none on a crossing), the first row
+outlined. A walk with a path but no steps reads "Follow the path". OPEN IN MAPS
+comes with the links out.
 
 Two actions at the bottom:
 

@@ -169,6 +169,8 @@ class IosPlatformServices(
         open(nsUrl)
     }
 
+    override val usesAppleMaps: Boolean get() = true
+
     private fun open(url: NSURL?) {
         if (url == null) return
         UIApplication.sharedApplication.openURL(url, emptyMap<Any?, Any>(), null)

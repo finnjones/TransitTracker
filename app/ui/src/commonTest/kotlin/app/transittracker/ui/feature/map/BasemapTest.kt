@@ -35,6 +35,45 @@ class BasemapTest {
     }
 
     @Test
+    fun format2GivesRoadsTheirNames() {
+        val text = buildString {
+            appendLine("TTBASEMAP 2 -34.20 150.55 -33.40 151.40")
+            appendLine("NRoscoe Street")
+            appendLine("NCampbell Parade")
+            appendLine("L" + encodePolyline(road) + "\t0")
+            appendLine("M" + encodePolyline(road) + "\t1")
+            appendLine("L" + encodePolyline(road))
+        }
+        val map = Basemap.parse(text)!!
+        assertEquals(listOf(BaseKind.LOCAL, BaseKind.MAIN, BaseKind.LOCAL), map.kinds.toList())
+        assertEquals("Roscoe Street", map.nameOf(0))
+        assertEquals("Campbell Parade", map.nameOf(1))
+        assertNull(map.nameOf(2))
+        assertEquals(listOf(0, 2, 4, 6), map.starts.toList()) // the name is not read as points
+    }
+
+    @Test
+    fun anUnknownNameNumberIsNoName() {
+        val text = "TTBASEMAP 2 -34.20 150.55 -33.40 151.40\nNRoscoe Street\nL" + encodePolyline(road) + "\tzz\n"
+        val map = Basemap.parse(text)!!
+        assertEquals(1, map.size)
+        assertNull(map.nameOf(0))
+    }
+
+    @Test
+    fun format1StillParses() {
+        val text = "TTBASEMAP 1 -34.20 150.55 -33.40 151.40\nM" + encodePolyline(road) + "\n"
+        val map = Basemap.parse(text)!!
+        assertEquals(1, map.size)
+        assertNull(map.nameOf(0))
+    }
+
+    @Test
+    fun anUnknownFormatIsNotABaseMap() {
+        assertNull(Basemap.parse("TTBASEMAP 3 -34.20 150.55 -33.40 151.40\nM" + encodePolyline(road) + "\n"))
+    }
+
+    @Test
     fun aFileWithoutTheHeaderIsNotABaseMap() {
         assertNull(Basemap.parse("W" + encodePolyline(ring)))
         assertNull(Basemap.parse(""))

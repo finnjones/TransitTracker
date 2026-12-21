@@ -3,6 +3,7 @@ package app.transittracker.server.planner
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -119,6 +120,24 @@ internal data class LegDto(
     val realtimeStatus: List<String>? = null,
     /** Some EFA versions flag cancellation here (unverified). */
     val isCancelled: Boolean? = null,
+    /** The walk in steps; indices refer to [coords] (on a ride: to its [interchange] coords) [live]. */
+    val pathDescriptions: List<PathDescriptionDto>? = null,
+)
+
+/** One step of a walk [live]. Property values are strings or arrays of strings: read with [strings]. */
+@Serializable
+internal data class PathDescriptionDto(
+    val turnDirection: String? = null,
+    val manoeuvre: String? = null,
+    val name: String? = null,
+    /** Metres. */
+    val distance: Long? = null,
+    /** Seconds. */
+    val duration: Long? = null,
+    val fromCoordsIndex: Int? = null,
+    val toCoordsIndex: Int? = null,
+    /** `INDOOR_TYPE`, `OUTDOOR_TYPE`, `FLOOR_LEVEL_CHANGE_DIRECTION`. */
+    val properties: JsonObject? = null,
 )
 
 @Serializable
@@ -192,4 +211,11 @@ internal data class InterchangeDto(
 internal fun JsonObject?.string(key: String): String? {
     val value = this?.get(key) as? JsonPrimitive ?: return null
     return value.content.takeIf { it.isNotBlank() && it != "null" }
+}
+
+/** Every string under [key]: one for a string value, each element for an array. */
+internal fun JsonObject?.strings(key: String): List<String> = when (val value = this?.get(key)) {
+    is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+    is JsonPrimitive -> listOfNotNull(value.content.takeIf { it.isNotBlank() && it != "null" })
+    else -> emptyList()
 }

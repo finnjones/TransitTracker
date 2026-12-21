@@ -2,6 +2,8 @@ package app.transittracker.ui.feature.plan
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.transittracker.model.DepartureStatus
@@ -59,6 +62,12 @@ import app.transittracker.ui.components.StatusSize
 import app.transittracker.ui.components.SwitchRow
 import app.transittracker.ui.components.drawPixelBorder
 import app.transittracker.ui.components.pixelFill
+import app.transittracker.ui.feature.map.BasemapStore
+import app.transittracker.ui.feature.map.PixelMap
+import app.transittracker.ui.feature.walk.WalkPlan
+import app.transittracker.ui.feature.walk.walkPlan
+import app.transittracker.ui.feature.walk.walkScene
+import app.transittracker.ui.feature.walk.walkSummary
 import app.transittracker.ui.format.CountdownText
 import app.transittracker.ui.format.DefaultLineColor
 import app.transittracker.ui.format.Lamp
@@ -117,7 +126,7 @@ fun JourneyPage(route: Route.JourneyDetail, holder: JourneyStateHolder, showSave
     }
     JourneyContent(
         route, state, places, onBack = { nav.back() }, onSave = holder::save, showSaveDialog = showSaveDialog,
-        onTake = holder::take, onGo = holder::go,
+        onTake = holder::take, onGo = holder::go, onWalk = { nav.push(it) },
     )
 }
 
@@ -133,11 +142,13 @@ fun JourneyContent(
     showSaveDialog: Boolean = false,
     onTake: (addToRoute: Boolean) -> Unit = {},
     onGo: () -> Unit = {},
+    onWalk: (Route.WalkSteps) -> Unit = {},
 ) {
     val c = TtTheme.colors
     val tz = TtTheme.time.timeZone
     val fmt = TtTheme.time.clockFormat
     val t = state.timeline
+    val plans = rememberWalkPlans(t.steps)
     var dialog by rememberSaveable { mutableStateOf(showSaveDialog) }
     var withReturn by rememberSaveable { mutableStateOf(false) }
     var join by rememberSaveable { mutableStateOf(true) }
@@ -168,10 +179,26 @@ fun JourneyContent(
                     val m = Modifier.fillMaxWidth().flapRow(2 + i)
                     when (step) {
                         is Step.Start -> EndRow(step.name, step.atMs, iconOf(route.from, places), leaveWords(countdown(t.leaveMs, state.nowMs, tz, fmt, verb = "leave")), first = true, m)
-                        is Step.Walk -> WalkRow(step, m)
+                        is Step.Walk -> {
+                            val plan = step.leg?.let { plans[it] }
+                            // The ride the walk leads to: the first, for the walk before it; none after the last.
+                            val ride = if (step.last) null else t.rides.firstOrNull()?.leg
+                            WalkRow(
+                                step, plan, walkRowExtras(plan, beforeFirstRide = !step.last),
+                                { step.leg?.let { onWalk(Route.WalkSteps(it, ride?.routeName, ride?.routeColor)) } }, m,
+                            )
+                        }
                         is Step.Board -> BoardRow(step, top = i > 0, m)
                         is Step.Alight -> AlightRow(step, bottom = true, m)
-                        is Step.Change -> ChangeRow(step.connection, m)
+                        is Step.Change -> {
+                            val leg = step.connection.walkLeg
+                            val plan = leg?.let { plans[it] }
+                            val next = t.rides.getOrNull(t.connections.indexOf(step.connection) + 1)?.leg
+                            ChangeRow(
+                                step.connection, walkRowExtras(plan, beforeFirstRide = false),
+                                { leg?.let { onWalk(Route.WalkSteps(it, step.connection.toLine.ifEmpty { null }, next?.routeColor)) } }, m,
+                            )
+                        }
                         is Step.End -> EndRow(step.name, step.atMs, iconOf(route.to, places), "ARRIVE", first = false, m)
                     }
                 }
@@ -346,10 +373,16 @@ private fun TimelineRow(
     minHeight: Int,
     sentence: String,
     modifier: Modifier,
+    /** For the screen reader: the row's action ([onClickLabel]), when it has one. */
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     Row(
-        modifier.height(IntrinsicSize.Min).heightIn(min = minHeight.dp).clearAndSetSemantics { contentDescription = sentence },
+        modifier.height(IntrinsicSize.Min).heightIn(min = minHeight.dp).clearAndSetSemantics {
+            contentDescription = sentence
+            if (onClick != null) onClick(onClickLabel) { onClick(); true }
+        },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -382,21 +415,68 @@ private fun EndRow(name: String, atMs: Long, icon: PixelIconData, words: String,
     }
 }
 
+/** What a walk row adds: nothing when [plan] is null. The button only on the walk before the first ride, of 50 m or more. */
+internal data class WalkRowExtras(val summary: String?, val map: Boolean, val button: String?, val opens: Boolean)
+
+internal fun walkRowExtras(plan: WalkPlan?, beforeFirstRide: Boolean): WalkRowExtras {
+    if (plan == null) return WalkRowExtras(null, false, null, false)
+    val button = if (beforeFirstRide && plan.meters >= 50) "SEE THE WALK" else null
+    return WalkRowExtras(walkSummary(plan), map = true, button = button, opens = true)
+}
+
+/**
+ * The plan of every walk of [steps] that is one leg, by leg. Built without the base map until it
+ * has loaded (no street names from the map, no crossings), then again with it. The base map is
+ * loaded only when a walk has a path.
+ */
 @Composable
-private fun WalkRow(step: Step.Walk, modifier: Modifier) {
+private fun rememberWalkPlans(steps: List<Step>): Map<ItineraryLeg, WalkPlan?> {
+    val legs = remember(steps) {
+        steps.mapNotNull { (it as? Step.Walk)?.leg ?: (it as? Step.Change)?.connection?.walkLeg }.distinct()
+    }
+    val withPath = legs.any { it.path != null }
+    val basemap by BasemapStore.state.collectAsState()
+    LaunchedEffect(withPath) { if (withPath) BasemapStore.load() }
+    return remember(legs, basemap) { legs.associateWith { walkPlan(it, basemap) } }
+}
+
+@Composable
+private fun WalkRow(step: Step.Walk, plan: WalkPlan?, extras: WalkRowExtras, onOpen: () -> Unit, modifier: Modifier) {
     val c = TtTheme.colors
     val min = (step.seconds + 59) / 60
     TimelineRow(
         time = {},
         rail = { Rail(Seg.Walk, Seg.Walk, null, null) },
         minHeight = 34,
-        sentence = "Walk $min ${if (min == 1) "minute" else "minutes"}" + (step.meters?.let { ", $it metres" } ?: ""),
+        sentence = "Walk $min ${if (min == 1) "minute" else "minutes"}" + (step.meters?.let { ", $it metres" } ?: "") +
+            (extras.summary?.let { ". $it" } ?: ""),
         modifier = modifier,
+        onClick = if (extras.opens) onOpen else null,
+        onClickLabel = "See the walk",
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            WalkerSprite(WalkerPose.STAND)
-            Label("WALK $min MIN", bold = true)
-            step.meters?.let { Label("$it M", size = LabelSize.L10, color = c.textSecondary) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WalkerSprite(WalkerPose.STAND)
+                Label("WALK $min MIN", bold = true)
+                step.meters?.let { Label("$it M", size = LabelSize.L10, color = c.textSecondary) }
+            }
+            extras.summary?.let { PixelText(it, style = TtTheme.type.reading15, color = c.textReading) }
+            if (extras.map && plan != null) {
+                val scene = remember(plan) { walkScene(plan, flag = null, labels = false) }
+                PixelMap(
+                    scene, LocalAppDeps.current.clock, "The walk on the map",
+                    Modifier.fillMaxWidth().height(120.dp).clickable(remember { MutableInteractionSource() }, null, onClick = onOpen),
+                    still = true,
+                )
+            }
+            extras.button?.let { words ->
+                PixelButton(onOpen, Modifier.fillMaxWidth(), ButtonKind.PRIMARY) { color ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        WalkerSprite(WalkerPose.STAND, solid = color)
+                        PixelText(words, style = TtTheme.type.label12Bold, color = color, maxLines = 1)
+                    }
+                }
+            }
         }
     }
 }
@@ -488,7 +568,7 @@ private fun AlightRow(step: Step.Alight, bottom: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun ChangeRow(cn: Connection, modifier: Modifier) {
+private fun ChangeRow(cn: Connection, extras: WalkRowExtras, onOpen: () -> Unit, modifier: Modifier) {
     val c = TtTheme.colors
     val walk = (cn.walkSeconds + 59) / 60
     val head = buildString {
@@ -503,8 +583,11 @@ private fun ChangeRow(cn: Connection, modifier: Modifier) {
         time = {},
         rail = { Rail(Seg.Walk, Seg.Walk, null, null) },
         minHeight = 42,
-        sentence = head.lowercase().replaceFirstChar { it.uppercase() } + ", " + words.lowercase(),
-        modifier = modifier,
+        sentence = head.lowercase().replaceFirstChar { it.uppercase() } + ", " + words.lowercase() +
+            (extras.summary?.let { ". $it" } ?: ""),
+        modifier = if (extras.opens) modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See the walk", onClick = onOpen) else modifier,
+        onClick = if (extras.opens) onOpen else null,
+        onClickLabel = "See the walk",
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             WalkerSprite(if (m == Margin.OK) WalkerPose.STAND else WalkerPose.RUN)
@@ -514,6 +597,7 @@ private fun ChangeRow(cn: Connection, modifier: Modifier) {
                     StatusLamp(marginLamp(m), color, size = 10.dp)
                     Label(words, size = LabelSize.L10, bold = true, color = color)
                 }
+                extras.summary?.let { PixelText(it, style = TtTheme.type.reading15, color = c.textReading) }
             }
         }
     }

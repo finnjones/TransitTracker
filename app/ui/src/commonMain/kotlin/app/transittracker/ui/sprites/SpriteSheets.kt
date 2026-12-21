@@ -147,7 +147,7 @@ private fun grey(c: Color): Color {
 /**
  * Draws one frame of [sheet] with its top-left at ([left], [top]) device pixels, [cellPx] device
  * pixels per art pixel, never smoothed. The livery mask is tinted with [livery]; [outline] (Day
- * theme) draws the 1-dot outline first. [mirror] flips it to face left.
+ * theme) draws the 1-dot outline first. [mirror] flips it to face left. [solid] draws it in one colour.
  */
 fun DrawScope.drawSpriteFrame(
     sheet: SpriteSheet,
@@ -160,6 +160,8 @@ fun DrawScope.drawSpriteFrame(
     look: SpriteLook = SpriteLook.NORMAL,
     outline: Color? = null,
     mirror: Boolean = false,
+    /** Draws the whole figure in this one colour (on a button face), with no outline. */
+    solid: Color? = null,
 ) {
     val src = IntOffset(frame.coerceIn(0, sheet.frames - 1) * sheet.frameWidth, 0)
     val srcSize = IntSize(sheet.frameWidth, sheet.frameHeight)
@@ -173,12 +175,20 @@ fun DrawScope.drawSpriteFrame(
     }
     val grey = look == SpriteLook.GHOST || look == SpriteLook.CANCELLED
     val liveryColor = if (grey) grey(livery) else livery
-    val draw: DrawScope.() -> Unit = {
-        if (outline != null) {
-            drawImage(images.outline, src, srcSize, dst, dstSize, alpha, colorFilter = ColorFilter.tint(outline, BlendMode.SrcIn), filterQuality = FilterQuality.None)
+    val draw: DrawScope.() -> Unit = if (solid != null) {
+        {
+            val tint = ColorFilter.tint(solid, BlendMode.SrcIn)
+            drawImage(images.base, src, srcSize, dst, dstSize, alpha, colorFilter = tint, filterQuality = FilterQuality.None)
+            drawImage(images.livery, src, srcSize, dst, dstSize, alpha, colorFilter = tint, filterQuality = FilterQuality.None)
         }
-        drawImage(images.base, src, srcSize, dst, dstSize, alpha, colorFilter = if (grey) greyscale else null, filterQuality = FilterQuality.None)
-        drawImage(images.livery, src, srcSize, dst, dstSize, alpha, colorFilter = ColorFilter.tint(liveryColor, BlendMode.SrcIn), filterQuality = FilterQuality.None)
+    } else {
+        {
+            if (outline != null) {
+                drawImage(images.outline, src, srcSize, dst, dstSize, alpha, colorFilter = ColorFilter.tint(outline, BlendMode.SrcIn), filterQuality = FilterQuality.None)
+            }
+            drawImage(images.base, src, srcSize, dst, dstSize, alpha, colorFilter = if (grey) greyscale else null, filterQuality = FilterQuality.None)
+            drawImage(images.livery, src, srcSize, dst, dstSize, alpha, colorFilter = ColorFilter.tint(liveryColor, BlendMode.SrcIn), filterQuality = FilterQuality.None)
+        }
     }
     if (mirror) {
         scale(-1f, 1f, pivot = Offset(dst.x + dstSize.width / 2f, dst.y + dstSize.height / 2f), block = draw)

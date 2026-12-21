@@ -85,6 +85,30 @@ class LabelPlacementTest {
     }
 
     @Test
+    fun theLengthOfAPieceInsideABox() {
+        val b = Box(10f, 10f, 20f, 20f)
+        assertEquals(10f, lengthInside(b, 0f, 15f, 30f, 15f), 1e-4f)
+        assertEquals(5f, lengthInside(b, 15f, 0f, 15f, 15f), 1e-4f)
+        assertEquals(0f, lengthInside(b, 0f, 0f, 30f, 5f))
+    }
+
+    @Test
+    fun whenEverySideCoversTheLineTheLeastCoveringComesFirst() {
+        // A loop round the stop: under ABOVE 46 px of it, BELOW 80, RIGHT 93, LEFT 95.
+        val loop = listOf(100f to 30f, 180f to 30f, 180f to 70f, 30f to 70f, 30f to 30f)
+        assertEquals(
+            listOf(LabelSide.ABOVE, LabelSide.BELOW, LabelSide.RIGHT, LabelSide.LEFT),
+            sidesClearOf(stop, 80f, 30f, flagSides, 4f, bounds, loop, 0f),
+        )
+        // Equal cover keeps the order given: RIGHT and LEFT 30 px each, BELOW and ABOVE 80 each.
+        val square = listOf(30f to 30f, 180f to 30f, 180f to 80f, 30f to 80f, 30f to 30f)
+        assertEquals(
+            listOf(LabelSide.RIGHT, LabelSide.LEFT, LabelSide.BELOW, LabelSide.ABOVE),
+            sidesClearOf(stop, 80f, 30f, flagSides, 4f, bounds, square, 0f),
+        )
+    }
+
+    @Test
     fun aFlagClearOfTheLineKeepsItsOrder() {
         // The line leaves to the right, level with the stop: below is clear.
         val line = listOf(106f to 56f, 290f to 56f)

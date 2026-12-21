@@ -2,14 +2,17 @@ package app.transittracker.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import app.transittracker.core.decodePolyline
 import app.transittracker.model.LatLng
 import app.transittracker.ui.feature.map.BaseKind
 import app.transittracker.ui.feature.map.BasemapColors
 import app.transittracker.ui.feature.map.BasemapStore
 import app.transittracker.ui.feature.map.MapBox
 import app.transittracker.ui.feature.map.MapCamera
+import app.transittracker.ui.feature.map.MapPath
 import app.transittracker.ui.feature.map.MapProjection
 import app.transittracker.ui.feature.map.rasteriseBasemap
+import app.transittracker.ui.feature.walk.WalkStreets
 import app.transittracker.ui.res.Res
 import kotlinx.coroutines.runBlocking
 import kotlin.math.hypot
@@ -62,5 +65,21 @@ class BundledBasemapTest {
 
         val bytes = runBlocking { Res.readBytes(BasemapStore.FILE) }
         assertTrue(bytes.size <= 3_700_000, "${bytes.size} bytes")
+    }
+
+    /**
+     * The 456 m walk from Central's bus stop to Bondi Beach in testdata/planner/live/trip-central-bondi-beach.json
+     * (the last leg of the first journey, 29 coordinates).
+     */
+    private val bondiWalk = "r{ymE{_hz[XTDGDIBE@C@C@CT_@@GAULgI?G@EDIBGOMlCsEBGHEHKP[DETa@BM@M?GCE]S"
+
+    @Test
+    fun theRecordedWalkRunsAlongRoscoeStreet() {
+        runBlocking { BasemapStore.load() }
+        val map = assertNotNull(BasemapStore.state.value, "the bundled base map did not load")
+        val path = MapPath(decodePolyline(bondiWalk).map { MapProjection.Sydney.project(it) })
+        assertEquals(29, path.points.size)
+        // TfNSW names that stretch (from the 17th point to the end) Roscoe Street itself.
+        assertEquals("Roscoe Street", WalkStreets(map, path).along(path.cumulative[16], path.length))
     }
 }

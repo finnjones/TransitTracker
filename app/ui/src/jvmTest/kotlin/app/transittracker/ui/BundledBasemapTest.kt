@@ -6,10 +6,13 @@ import app.transittracker.model.LatLng
 import app.transittracker.ui.feature.map.BaseKind
 import app.transittracker.ui.feature.map.BasemapColors
 import app.transittracker.ui.feature.map.BasemapStore
+import app.transittracker.ui.feature.map.MapBox
 import app.transittracker.ui.feature.map.MapCamera
 import app.transittracker.ui.feature.map.MapProjection
 import app.transittracker.ui.feature.map.rasteriseBasemap
+import app.transittracker.ui.res.Res
 import kotlinx.coroutines.runBlocking
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -37,5 +40,27 @@ class BundledBasemapTest {
         assertTrue(isWater(LatLng(-33.99, 151.20)), "Botany Bay")
         assertTrue(!isWater(LatLng(-33.8731, 151.2111)), "Hyde Park")
         assertEquals(false, isWater(LatLng(-33.8150, 151.0011)), "Parramatta")
+    }
+
+    @Test
+    fun theBundledMapNamesItsStreets() {
+        runBlocking { BasemapStore.load() }
+        val map = assertNotNull(BasemapStore.state.value, "the bundled base map did not load")
+        val named = (0 until map.size).count { map.nameOf(it) != null }
+        assertTrue(named > 20_000, "$named named features")
+
+        // Some local street called Roscoe Street runs within 300 m of Bondi.
+        val p = MapProjection.Sydney.project(LatLng(-33.8895, 151.2735))
+        val near = MapBox(p.x - 300, p.y - 300, p.x + 300, p.y + 300)
+        val roscoe = (0 until map.size).filter { map.kinds[it] == BaseKind.LOCAL && map.nameOf(it) == "Roscoe Street" && map.meets(it, near) }
+        assertTrue(
+            roscoe.any { i ->
+                (map.starts[i] until map.starts[i + 1]).any { k -> hypot(map.xs[k] - p.x, map.ys[k] - p.y) <= 300.0 }
+            },
+            "no Roscoe Street point within 300 m of Bondi",
+        )
+
+        val bytes = runBlocking { Res.readBytes(BasemapStore.FILE) }
+        assertTrue(bytes.size <= 3_700_000, "${bytes.size} bytes")
     }
 }

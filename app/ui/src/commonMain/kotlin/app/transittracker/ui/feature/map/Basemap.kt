@@ -54,8 +54,13 @@ class Basemap internal constructor(
     val boxes: FloatArray,
     /** Everything the data covers. */
     val bounds: MapBox,
+    /** The street name of each feature, null for none; the same name is the same [String] instance. */
+    val names: Array<String?>,
 ) {
     val size: Int get() = kinds.size
+
+    /** The name of feature [i] (a street's name), or null. */
+    fun nameOf(i: Int): String? = names[i]
 
     /** Whether feature [i]'s box meets [box]. */
     fun meets(i: Int, box: MapBox): Boolean =
@@ -63,15 +68,22 @@ class Basemap internal constructor(
 
     companion object {
         /**
-         * Parses the bundled text: a header "TTBASEMAP 1 south west north east", then one feature
-         * a line, its kind letter and a Google encoded polyline (precision 5). Unknown kinds and
-         * features of fewer than two points are skipped. Null when the header is not there.
+         * Parses the bundled text: a header "TTBASEMAP 1 south west north east" (or 2), then one
+         * feature a line, its kind letter and a Google encoded polyline (precision 5). Unknown
+         * kinds and features of fewer than two points are skipped. Null when the header is not
+         * there or its version is not 1 or 2.
+         *
+         * Format 2 adds street names: after the header, a line "N<name>" for each distinct name
+         * (numbered from 0 in file order), and a road line may end with a tab and the number of
+         * its name in base 36. A number that names nothing is no name. Format 1 has no names.
          */
         fun parse(text: String, projection: MapProjection = MapProjection.Sydney): Basemap? {
             val lines = text.lineSequence().iterator()
             if (!lines.hasNext()) return null
             val header = lines.next().trim().split(' ')
             if (header.size < 6 || header[0] != "TTBASEMAP") return null
+            val version = header[1].toIntOrNull()
+            if (version != 1 && version != 2) return null
             val (s, w, n, e) = header.subList(2, 6).map { it.toDoubleOrNull() ?: return null }
             val corners = listOf(projection.project(LatLng(s, w)), projection.project(LatLng(n, e)))
             val kinds = ArrayList<BaseKind>()
@@ -79,17 +91,26 @@ class Basemap internal constructor(
             val xs = FloatList()
             val ys = FloatList()
             val boxes = FloatList()
+            val nameTable = ArrayList<String>()
+            val names = ArrayList<String?>()
             for (line in lines) {
+                if (version == 2 && line.startsWith('N')) {
+                    nameTable += line.substring(1)
+                    continue
+                }
                 if (line.length < 3) continue
                 val kind = BaseKind.of(line[0]) ?: continue
+                val tab = line.indexOf('\t')
+                val end = if (tab < 0) line.length else tab
                 val from = xs.size
-                decodeInto(line, 1, projection, xs, ys)
+                decodeInto(line, 1, end, projection, xs, ys)
                 if (xs.size - from < 2) {
                     xs.size = from
                     ys.size = from
                     continue
                 }
                 kinds += kind
+                names += if (version == 2 && tab >= 0) line.substring(tab + 1).toIntOrNull(36)?.let { nameTable.getOrNull(it) } else null
                 starts.add(from)
                 var x0 = Float.MAX_VALUE
                 var y0 = Float.MAX_VALUE
@@ -105,20 +126,21 @@ class Basemap internal constructor(
             return Basemap(
                 kinds.toTypedArray(), starts.toArray(), xs.toArray(), ys.toArray(), boxes.toArray(),
                 MapBox.around(corners) ?: return null,
+                names.toTypedArray(),
             )
         }
 
-        /** Decodes the polyline in [s] from [at] straight into [xs] / [ys], projected. */
-        private fun decodeInto(s: String, at: Int, projection: MapProjection, xs: FloatList, ys: FloatList) {
+        /** Decodes the polyline in [s] from [at] up to [end] straight into [xs] / [ys], projected. */
+        private fun decodeInto(s: String, at: Int, end: Int, projection: MapProjection, xs: FloatList, ys: FloatList) {
             var i = at
             var lat = 0
             var lon = 0
-            while (i < s.length) {
+            while (i < end) {
                 for (k in 0..1) {
                     var result = 0
                     var shift = 0
                     while (true) {
-                        if (i >= s.length) return
+                        if (i >= end) return
                         val b = s[i++].code - 63
                         result = result or ((b and 0x1F) shl shift)
                         shift += 5

@@ -19,11 +19,15 @@ no map key. This script turns open data into one small text file that the app bu
 Licence: OpenStreetMap data is ODbL, (c) OpenStreetMap contributors. The map shows the credit
 and the licence is bundled with the app (Settings > Licences).
 
-Output (one feature per line, a kind letter then a Google encoded polyline, precision 5):
+Output (format 2). The first line is a header: "TTBASEMAP 2 <south> <west> <north> <east>".
+Then every distinct street name on a line of its own, "N<name>", numbered from 0 in file order
+(sorted). Then one feature per line, a kind letter then a Google encoded polyline, precision 5:
   W  a water polygon's outer ring          H  a hole in the water polygon before it (an island)
   M  a main road                           S  a secondary road
   L  a local street                        R  a railway
-The first line is a header: "TTBASEMAP 1 <south> <west> <north> <east>".
+A road line (M, S, L) that has a name ends with a tab and the name's number in base 36, for
+example "L<polyline>\t1z" (a tab cannot occur in an encoded polyline). Names containing a tab or
+a line break are dropped. Format 1 (no names, header "TTBASEMAP 1") is still read by the app.
 
 Usage:
   python3 tools/basemap/build_basemap.py \\
@@ -87,6 +91,16 @@ def encode(points):
             out.append(chr(v + 63))
         plat, plon = ilat, ilon
     return "".join(out)
+
+
+def to_base36(n):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while True:
+        n, r = divmod(n, 36)
+        out = digits[r] + out
+        if n == 0:
+            return out
 
 
 def simplify(points, tol):
@@ -212,8 +226,18 @@ def water_polygons(sea, lakes):
 
 # ---------------------------------------------------------------- roads
 
+def clean_name(name):
+    """A street's name stripped; None if empty or if it holds a tab or a line break (the file's separators)."""
+    if name is None:
+        return None
+    name = name.strip()
+    if not name or any(c in name for c in "\t\r\n"):
+        return None
+    return name
+
+
 def read_roads(path):
-    """OSM highways in the area by rank: yields (rank letter, [(x, y)] in metres)."""
+    """OSM highways in the area by rank: yields (rank letter, [(x, y)] in metres, name or None)."""
     import osmium
 
     counts = defaultdict(int)
@@ -225,7 +249,7 @@ def read_roads(path):
         if len(pts) < 2 or not any(inside(la, lo) for la, lo in pts):
             continue
         counts[rank] += 1
-        yield rank, simplify([project(la, lo) for la, lo in pts], ROAD_TOLERANCE_M[rank])
+        yield rank, simplify([project(la, lo) for la, lo in pts], ROAD_TOLERANCE_M[rank]), clean_name(wy.tags.get("name"))
     print("  roads: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
 
 
@@ -256,12 +280,17 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    lines = ["TTBASEMAP 1 %.2f %.2f %.2f %.2f" % BBOX]
+    lines = ["TTBASEMAP 2 %.2f %.2f %.2f %.2f" % BBOX]
     stats = defaultdict(int)
+    name_numbers = {}
 
-    def emit(kind, xy):
+    def emit(kind, xy, name=None):
         stats[kind] += 1
-        lines.append(kind + encode([unproject(x, y) for x, y in xy]))
+        line = kind + encode([unproject(x, y) for x, y in xy])
+        if name is not None:
+            stats["named"] += 1
+            line += "\t" + to_base36(name_numbers[name])
+        lines.append(line)
 
     print("water")
     for outer, holes in water_polygons(read_sea(args.coast), read_lakes_and_rivers(args.osm)):
@@ -272,11 +301,15 @@ def main():
     print("roads")
     # Local streets first, main roads last: later lines draw over earlier ones.
     roads = defaultdict(list)
-    for rank, xy in read_roads(args.osm):
-        roads[rank].append(xy)
+    for rank, xy, name in read_roads(args.osm):
+        roads[rank].append((xy, name))
+    names = sorted({name for ways in roads.values() for _, name in ways if name is not None})
+    name_numbers.update((name, i) for i, name in enumerate(names))
+    # The names go right after the header, before any feature.
+    lines[1:1] = ["N" + name for name in names]
     for rank in ("L", "S", "M"):
-        for xy in roads[rank]:
-            emit(rank, xy)
+        for xy, name in roads[rank]:
+            emit(rank, xy, name)
 
     print("railways")
     for xy in read_railways(args.osm):
@@ -286,7 +319,8 @@ def main():
     with open(args.out, "w") as f:
         f.write(text)
     print("  " + ", ".join(f"{k} {v}" for k, v in sorted(stats.items())))
-    print(f"wrote {args.out}: {len(lines) - 1} features, {len(text) / 1e6:.2f} MB")
+    features = len(lines) - 1 - len(names)
+    print(f"wrote {args.out}: {features} features, {len(names)} street names, {len(text.encode()) / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":

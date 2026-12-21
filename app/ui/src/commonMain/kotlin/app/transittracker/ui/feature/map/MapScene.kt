@@ -25,6 +25,8 @@ data class MapScene(
     val lineWidthDots: Int = 4,
     /** The positions are invented (schematic fallback): the map says "NOT TO SCALE". */
     val schematic: Boolean = false,
+    /** Street names written on the map (the All steps map only); [PixelMap] drops those that do not fit. */
+    val streetLabels: List<SceneStreetLabel> = emptyList(),
 ) {
     /** Everything on the map, for fitting and for keeping the camera in reach. */
     val bounds: MapBox? by lazy {
@@ -62,6 +64,10 @@ data class SceneLine(
     /** Ridden already (a finished ride of the journey): drawn dimmed end to end. */
     val done: Boolean = false,
 )
+
+/** A street's name drawn centred on [point]. */
+@Immutable
+data class SceneStreetLabel(val name: String, val point: MapPoint)
 
 enum class StationKind {
     /** Already passed by the tracked vehicle: small, dim. */

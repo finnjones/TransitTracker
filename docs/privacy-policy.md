@@ -30,7 +30,9 @@ days, times and lines you chose, and a history of the notifications sent (kept u
 **Location and searches.** When you plan a trip or look for nearby stops, your position (if
 you allow location) and the text you type are sent through our server to Transport for NSW's
 trip planner to get the answer. We do not store or log them. Following your journey uses
-location on the phone only. Location is optional; the app works without it.
+location on the phone only. Location is optional; the app works without it. OPEN IN MAPS opens
+Google Maps or Apple Maps with the position of the stop you are walking to. Your own position is
+not in the link; what the maps app does next is under its own privacy policy.
 
 **Server logs.** Requests are logged without query text, positions or tokens. Your IP address
 is used briefly to limit abuse and is not stored.

@@ -26,12 +26,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.transittracker.model.WallClock
 import app.transittracker.model.WalkTurn
 import app.transittracker.ui.app.LocalAppDeps
+import app.transittracker.ui.components.ButtonKind
 import app.transittracker.ui.components.PageHeader
+import app.transittracker.ui.components.PixelButton
 import app.transittracker.ui.components.PixelIcon
 import app.transittracker.ui.components.PixelIconButton
 import app.transittracker.ui.components.PixelIconData
@@ -46,6 +49,7 @@ import app.transittracker.ui.feature.map.PixelMap
 import app.transittracker.ui.motion.flapRow
 import app.transittracker.ui.nav.LocalNavigator
 import app.transittracker.ui.nav.Route
+import app.transittracker.ui.platform.PlatformServices
 import app.transittracker.ui.theme.TtTheme
 import kotlin.math.roundToInt
 
@@ -67,14 +71,26 @@ fun WalkStepsScreen(route: Route.WalkSteps) {
         }
         return
     }
-    WalkStepsPage(plan, route.line, route.lineColor, LocalAppDeps.current.clock, onBack = { nav.back() })
+    val deps = LocalAppDeps.current
+    WalkStepsPage(
+        plan, route.line, route.lineColor, deps.clock, onBack = { nav.back() },
+        onOpenInMaps = { openInMaps(plan, deps.platform) },
+    )
+}
+
+/** OPEN IN MAPS: walking directions to the stop. The link carries the stop's position, never the phone's. */
+fun openInMaps(plan: WalkPlan, platform: PlatformServices) {
+    platform.openUrl(walkingDirectionsUrl(plan.to, platform.usesAppleMaps))
 }
 
 /** The map's height: 240 dp, giving up height as the text grows (design 3.7), never under 120 dp. */
 internal fun allStepsMapHeightDp(fontScale: Float): Int = (240f / fontScale).roundToInt().coerceAtLeast(120)
 
 @Composable
-fun WalkStepsPage(plan: WalkPlan, line: String?, lineColor: String?, clock: WallClock, onBack: () -> Unit) {
+fun WalkStepsPage(
+    plan: WalkPlan, line: String?, lineColor: String?, clock: WallClock, onBack: () -> Unit,
+    onOpenInMaps: () -> Unit = {},
+) {
     val c = TtTheme.colors
     val fontScale = LocalDensity.current.fontScale
     val minutes = (plan.seconds + 59) / 60
@@ -114,6 +130,13 @@ fun WalkStepsPage(plan: WalkPlan, line: String?, lineColor: String?, clock: Wall
         ) {
             itemsIndexed(plan.lines) { i, walkLine -> LineRow(plan, i, walkLine, Modifier.flapRow(2 + i)) }
         }
+        SolidDivider()
+        PixelButton(
+            onOpenInMaps,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            ButtonKind.SECONDARY,
+            contentDescription = "Open in maps",
+        ) { color -> PixelText("OPEN IN MAPS", style = TtTheme.type.label12Bold, color = color, textAlign = TextAlign.Center, maxLines = 1) }
     }
 }
 

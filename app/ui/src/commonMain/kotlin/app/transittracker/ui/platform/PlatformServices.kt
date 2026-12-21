@@ -69,6 +69,9 @@ interface PlatformServices {
     /** Opens [url] in the browser (alert MORE INFO, licences). */
     fun openUrl(url: String)
 
+    /** Which maps app OPEN IN MAPS opens: Apple Maps where true (iOS), else Google Maps. */
+    val usesAppleMaps: Boolean get() = false
+
     /** e.g. "0.1.0 (12)". */
     val appVersion: String
 
@@ -110,6 +113,7 @@ class FakePlatformServices(
     override val isDebugBuild: Boolean = true,
     override val updater: AppUpdater? = FakeAppUpdater(),
     override val accounts: AccountService? = null,
+    override val usesAppleMaps: Boolean = false,
 ) : PlatformServices {
     val location = MutableStateFlow(location)
     val locationPermissionState = MutableStateFlow(locationPermission)

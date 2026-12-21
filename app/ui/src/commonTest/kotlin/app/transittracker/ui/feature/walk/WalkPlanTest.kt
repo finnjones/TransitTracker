@@ -82,6 +82,33 @@ class WalkPlanTest {
         assertEquals("Take the ramp", lineSentence(line(WalkLineKind.RAMP), false))
         assertEquals("Cross at the lights", lineSentence(line(WalkLineKind.LIGHTS), false))
         assertEquals("Cross Glenayr Ave", lineSentence(line(WalkLineKind.CROSS, "Glenayr Ave"), false))
+        // A bend on the street already walked: the words without the street.
+        assertEquals("Keep going", lineSentence(path(WalkTurn.STRAIGHT, "Roscoe St").copy(sameStreet = true), false))
+        assertEquals("Turn right", lineSentence(path(WalkTurn.RIGHT, "O'Brien St").copy(sameStreet = true), false))
+        assertEquals("Walk along Roscoe St", lineSentence(path(WalkTurn.STRAIGHT, "Roscoe St").copy(sameStreet = true), true))
+    }
+
+    @Test
+    fun aBendOnTheSameStreetIsAPlainTurn() {
+        val plan = assertNotNull(
+            walkPlan(
+                leg(
+                    listOf(
+                        step("Roscoe Street", 202),
+                        step("O'Brien Street", 11, pathIndex = 0, turn = WalkTurn.LEFT),
+                        step("O'Brien Street", 222, pathIndex = 0, turn = WalkTurn.RIGHT),
+                        step("Glenayr Avenue", 17, pathIndex = 1, turn = WalkTurn.RIGHT),
+                    ),
+                ),
+                null,
+            ),
+        )
+        assertEquals(
+            listOf("Walk along Roscoe St", "Left into O'Brien St", "Turn right", "Right into Glenayr Ave"),
+            plan.lines.mapIndexed { i, l -> lineSentence(l, i == 0) },
+        )
+        assertEquals(listOf(false, false, true, false), plan.lines.map { it.sameStreet })
+        assertEquals("Along Roscoe St, left into O'Brien St, then right into Glenayr Ave", walkSummary(plan))
     }
 
     @Test

@@ -141,9 +141,12 @@ sealed interface Route {
         override val title get() = "Journey"
     }
 
-    /** One walk of a journey, step by step. [line]: the ride it leads to ("379"), when there is one. */
+    /**
+     * One walk of a journey, step by step. [line]: the ride it leads to ("379"), when there is one;
+     * [lineColor] its colour, `RRGGBB` as on the ride leg.
+     */
     @Serializable
-    data class WalkSteps(val leg: ItineraryLeg, val line: String? = null) : Route {
+    data class WalkSteps(val leg: ItineraryLeg, val line: String? = null, val lineColor: String? = null) : Route {
         override val title get() = "The walk"
     }
 

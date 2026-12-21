@@ -182,15 +182,22 @@ fun JourneyContent(
                         is Step.Walk -> {
                             val plan = step.leg?.let { plans[it] }
                             // The ride the walk leads to: the first, for the walk before it; none after the last.
-                            val line = if (step.last) null else t.rides.firstOrNull()?.leg?.routeName
-                            WalkRow(step, plan, walkRowExtras(plan, beforeFirstRide = !step.last), { step.leg?.let { onWalk(Route.WalkSteps(it, line)) } }, m)
+                            val ride = if (step.last) null else t.rides.firstOrNull()?.leg
+                            WalkRow(
+                                step, plan, walkRowExtras(plan, beforeFirstRide = !step.last),
+                                { step.leg?.let { onWalk(Route.WalkSteps(it, ride?.routeName, ride?.routeColor)) } }, m,
+                            )
                         }
                         is Step.Board -> BoardRow(step, top = i > 0, m)
                         is Step.Alight -> AlightRow(step, bottom = true, m)
                         is Step.Change -> {
                             val leg = step.connection.walkLeg
                             val plan = leg?.let { plans[it] }
-                            ChangeRow(step.connection, walkRowExtras(plan, beforeFirstRide = false), { leg?.let { onWalk(Route.WalkSteps(it, step.connection.toLine)) } }, m)
+                            val next = t.rides.getOrNull(t.connections.indexOf(step.connection) + 1)?.leg
+                            ChangeRow(
+                                step.connection, walkRowExtras(plan, beforeFirstRide = false),
+                                { leg?.let { onWalk(Route.WalkSteps(it, step.connection.toLine, next?.routeColor)) } }, m,
+                            )
                         }
                         is Step.End -> EndRow(step.name, step.atMs, iconOf(route.to, places), "ARRIVE", first = false, m)
                     }

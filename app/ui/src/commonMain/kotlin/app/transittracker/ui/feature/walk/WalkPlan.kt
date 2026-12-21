@@ -27,6 +27,8 @@ data class WalkLine(
     val meters: Int,
     /** Metres along the path where the line starts. */
     val startM: Double,
+    /** The street is the one the walker is already on: a bend, not a new street. */
+    val sameStreet: Boolean = false,
 )
 
 data class WalkPlan(
@@ -83,6 +85,7 @@ fun walkPlan(leg: ItineraryLeg, map: Basemap?): WalkPlan? {
     }
     val meters = leg.distanceM ?: path.length.roundToInt()
     if (steps.isEmpty()) named[0] = named[0].copy(meters = meters)
+    markSameStreet(named)
 
     val crossings = streets?.crossings(also = stopStreet(leg.to.name)).orEmpty()
     val lines = ArrayList<WalkLine>()
@@ -97,6 +100,17 @@ fun walkPlan(leg: ItineraryLeg, map: Basemap?): WalkPlan? {
     return WalkPlan(path, lines, meters, leg.durationS, leg.to.name, leg.to.position, awayFrom, crossings)
 }
 
+/** Marks each PATH line whose street is that of the PATH line before it (other kinds of line in between do not count). */
+private fun markSameStreet(lines: MutableList<WalkLine>) {
+    var before: String? = null
+    for ((i, line) in lines.withIndex()) {
+        if (line.kind != WalkLineKind.PATH) continue
+        val street = line.street
+        if (street != null && before != null && street.equals(before, ignoreCase = true)) lines[i] = line.copy(sameStreet = true)
+        before = street
+    }
+}
+
 private fun crossLine(c: Crossing) =
     WalkLine(WalkLineKind.CROSS, WalkTurn.STRAIGHT, WalkLevel.SAME, shortStreet(c.street), 0, c.distance)
 
@@ -108,7 +122,8 @@ private fun WalkLevel.word(): String = when (this) {
 
 /** The line's sentence; [first] for the walk's first line. */
 fun lineSentence(line: WalkLine, first: Boolean): String {
-    val street = line.street
+    // On the street already walked, a turn is only a bend: say it without the street.
+    val street = if (line.sameStreet && !first) null else line.street
     return when (line.kind) {
         WalkLineKind.STAIRS -> "Take the stairs" + line.level.word()
         WalkLineKind.ESCALATOR -> "Take the escalator" + line.level.word()
@@ -138,7 +153,7 @@ fun lineDetail(plan: WalkPlan, index: Int): String? =
 
 /** "Along Roscoe St, left into O'Brien St, then cross Glenayr Ave"; null when no line has a street. */
 fun walkSummary(plan: WalkPlan): String? {
-    val picked = plan.lines.filter { it.street != null || it.kind == WalkLineKind.CROSS }.take(3)
+    val picked = plan.lines.filter { !it.sameStreet && (it.street != null || it.kind == WalkLineKind.CROSS) }.take(3)
     if (picked.isEmpty()) return null
     val parts = picked.mapIndexed { i, line ->
         val sentence = lineSentence(line, first = line === plan.lines.first())

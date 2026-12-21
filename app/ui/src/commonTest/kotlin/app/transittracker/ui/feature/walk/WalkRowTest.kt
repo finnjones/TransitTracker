@@ -78,7 +78,15 @@ class WalkRowTest {
 
     @Test
     fun theRouteSurvivesSaving() {
-        val r: Route = Route.WalkSteps(WalkSamples.toStop, "379")
+        val r: Route = Route.WalkSteps(WalkSamples.toStop, "379", "00B5EF")
         assertEquals(r, Json.decodeFromString(Route.serializer(), Json.encodeToString(Route.serializer(), r)))
+    }
+
+    @Test
+    fun theAllStepsMapGivesUpHeightFirst() {
+        assertEquals(240, allStepsMapHeightDp(1f))
+        assertEquals(185, allStepsMapHeightDp(1.3f))
+        assertEquals(120, allStepsMapHeightDp(2f))
+        assertEquals(120, allStepsMapHeightDp(3f))
     }
 }

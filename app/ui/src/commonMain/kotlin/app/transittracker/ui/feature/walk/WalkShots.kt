@@ -24,7 +24,7 @@ object WalkShots {
         PagePreview(d) { AppPage(route) }
     }
 
-    private val steps = Route.WalkSteps(WalkSamples.toStop, "379")
+    private val steps = Route.WalkSteps(WalkSamples.toStop, "379", "00B5EF")
 
     private val journey: Route.JourneyDetail by lazy {
         val itinerary = WalkSamples.journey(t0)

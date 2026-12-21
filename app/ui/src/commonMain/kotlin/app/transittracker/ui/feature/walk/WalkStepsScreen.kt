@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -42,11 +43,11 @@ import app.transittracker.ui.components.pixelBorder
 import app.transittracker.ui.components.pixelFill
 import app.transittracker.ui.feature.map.BasemapStore
 import app.transittracker.ui.feature.map.PixelMap
-import app.transittracker.ui.format.DefaultLineColor
 import app.transittracker.ui.motion.flapRow
 import app.transittracker.ui.nav.LocalNavigator
 import app.transittracker.ui.nav.Route
 import app.transittracker.ui.theme.TtTheme
+import kotlin.math.roundToInt
 
 /** All steps (design 3.3): one walk as a list of lines under a still map with its street names. */
 @Composable
@@ -66,12 +67,16 @@ fun WalkStepsScreen(route: Route.WalkSteps) {
         }
         return
     }
-    WalkStepsPage(plan, route.line, LocalAppDeps.current.clock, onBack = { nav.back() })
+    WalkStepsPage(plan, route.line, route.lineColor, LocalAppDeps.current.clock, onBack = { nav.back() })
 }
 
+/** The map's height: 240 dp, giving up height as the text grows (design 3.7), never under 120 dp. */
+internal fun allStepsMapHeightDp(fontScale: Float): Int = (240f / fontScale).roundToInt().coerceAtLeast(120)
+
 @Composable
-fun WalkStepsPage(plan: WalkPlan, line: String?, clock: WallClock, onBack: () -> Unit) {
+fun WalkStepsPage(plan: WalkPlan, line: String?, lineColor: String?, clock: WallClock, onBack: () -> Unit) {
     val c = TtTheme.colors
+    val fontScale = LocalDensity.current.fontScale
     val minutes = (plan.seconds + 59) / 60
     val scene = remember(plan, line) { walkScene(plan, flag = if (line != null) "YOUR STOP" else null, labels = true) }
     Column(Modifier.fillMaxSize().background(c.screen)) {
@@ -91,14 +96,14 @@ fun WalkStepsPage(plan: WalkPlan, line: String?, clock: WallClock, onBack: () ->
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     PixelText(plan.toName, Modifier.weight(1f, fill = false), TtTheme.type.title20, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (line != null) RouteBadge(line, DefaultLineColor)
+                    if (line != null) RouteBadge(line, lineColor, null)
                 }
             }
         }
         SolidDivider()
         PixelMap(
             scene, clock, mapSentence(plan, line),
-            Modifier.fillMaxWidth().height(240.dp).flapRow(1),
+            Modifier.fillMaxWidth().height(allStepsMapHeightDp(fontScale).dp).flapRow(1),
             still = true,
         )
         SolidDivider()

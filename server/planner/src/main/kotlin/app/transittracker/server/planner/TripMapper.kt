@@ -10,6 +10,7 @@ import app.transittracker.model.Mode
 import app.transittracker.model.Occupancy
 import app.transittracker.model.PlanTimeKind
 import app.transittracker.model.StopId
+import app.transittracker.model.WalkStep
 import app.transittracker.model.Timetable
 import app.transittracker.model.arriveMs
 import app.transittracker.model.changes
@@ -196,7 +197,7 @@ internal class TripMapper(
     // ---- legs ----
 
     /** A leg being built, with what matching needs about its ride. */
-    private class Draft(val leg: ItineraryLeg, val ride: RideFacts? = null, val coords: List<LatLng> = emptyList(), val plannerKey: String = "")
+    private class Draft(val leg: ItineraryLeg, val ride: RideFacts? = null, val coords: List<LatLng> = emptyList(), val plannerKey: String = "", val steps: List<WalkStep> = emptyList())
 
     /** Null when the journey must be dropped. */
     private fun drafts(journey: JourneyDto, ends: JourneyEnds): List<Draft>? {
@@ -236,12 +237,16 @@ internal class TripMapper(
                             else -> 0
                         }
                         if (durationS > 0) {
+                            val interchange = leg.interchange?.coords.orEmpty().mapNotNull(::latLng)
+                            // The ride's steps index into the interchange path: trusted only when they fit it.
+                            val fits = interchange.size >= 2 && leg.pathDescriptions.orEmpty().none { (it.toCoordsIndex ?: 0) >= interchange.size }
                             out += embeddedWalk(
                                 from = ride.leg.to,
                                 to = to,
                                 durationS = durationS,
                                 endsAtTo = false,
-                                coords = leg.interchange?.coords.orEmpty().mapNotNull(::latLng),
+                                coords = interchange,
+                                steps = if (fits) WalkSteps.from(leg.pathDescriptions, interchange.size) else emptyList(),
                             )
                         }
                     }
@@ -271,6 +276,7 @@ internal class TripMapper(
         if (to.scheduledMs == 0L && from.scheduledMs != 0L) to = to.copy(scheduledMs = from.scheduledMs + durationS * 1000L)
         if (from.scheduledMs == 0L || to.scheduledMs == 0L) throw IllegalArgumentException("walk without times")
         val coords = leg.coords.orEmpty().mapNotNull(::latLng)
+        val steps = if (coords.size >= 2) WalkSteps.from(leg.pathDescriptions, coords.size) else emptyList()
         return Draft(
             leg = ItineraryLeg(
                 kind = LegKind.WALK,
@@ -279,12 +285,21 @@ internal class TripMapper(
                 durationS = durationS,
                 distanceM = leg.distance?.toInt(),
                 path = coords.takeIf { it.size >= 2 }?.let(PolylineCodec::encode),
+                steps = steps,
             ),
             coords = coords,
+            steps = steps,
         )
     }
 
-    private fun embeddedWalk(from: LegPoint, to: LegPoint, durationS: Int, endsAtTo: Boolean, coords: List<LatLng> = emptyList()): Draft {
+    private fun embeddedWalk(
+        from: LegPoint,
+        to: LegPoint,
+        durationS: Int,
+        endsAtTo: Boolean,
+        coords: List<LatLng> = emptyList(),
+        steps: List<WalkStep> = emptyList(),
+    ): Draft {
         val ms = durationS * 1000L
         val (start, end) = if (endsAtTo) {
             // A walk BEFORE a ride ends when the ride leaves.
@@ -300,8 +315,10 @@ internal class TripMapper(
                 to = end,
                 durationS = durationS,
                 path = coords.takeIf { it.size >= 2 }?.let(PolylineCodec::encode),
+                steps = steps,
             ),
             coords = coords,
+            steps = steps,
         )
     }
 
@@ -423,8 +440,10 @@ internal class TripMapper(
                         durationS = prev.leg.durationS + d.leg.durationS,
                         distanceM = prev.leg.distanceM?.let { a -> d.leg.distanceM?.let { b -> a + b } },
                         path = coords.takeIf { it.size >= 2 }?.let(PolylineCodec::encode),
+                        steps = prev.steps + WalkSteps.shifted(d.steps, prev.coords.size),
                     ),
                     coords = coords,
+                    steps = prev.steps + WalkSteps.shifted(d.steps, prev.coords.size),
                 )
             } else {
                 out += d

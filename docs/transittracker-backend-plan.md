@@ -297,7 +297,8 @@ answer:
 
 - **Mapping.** Walking legs become `WALK`, public transport legs `RIDE`; a walk TfNSW gives as
   foot-path information on a ride becomes its own `WALK`, so every change has its minutes;
-  consecutive walks are merged and empty ones dropped; journeys needing cycling, taxi, car or
+  consecutive walks are merged and empty ones dropped; a walk with a path also carries TfNSW's
+  walking steps (turns, street names, lifts, stairs, crossings; `WalkStep`); journeys needing cycling, taxi, car or
   on-demand are dropped. Names lose " Station" and the platform; `stopId` is set only for ids in
   the loaded timetable. Order: earliest arrival (depart at) or latest departure (arrive by),
   then fewer changes.

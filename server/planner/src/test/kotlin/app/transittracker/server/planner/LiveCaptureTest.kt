@@ -7,6 +7,10 @@ import app.transittracker.model.Mode
 import app.transittracker.model.Occupancy
 import app.transittracker.model.PlaceKind
 import app.transittracker.model.PlanTimeKind
+import app.transittracker.model.WalkLevel
+import app.transittracker.model.WalkStep
+import app.transittracker.model.WalkStepKind
+import app.transittracker.model.WalkTurn
 import app.transittracker.model.arriveMs
 import app.transittracker.model.departMs
 import app.transittracker.model.rides
@@ -290,6 +294,57 @@ class LiveCaptureTest {
         // "100 George St, Sydney": TfNSW has no such house in Sydney (it is in The Rocks) and answers with the street.
         val street = places("stop_finder-100-george-st-sydney.json", "100 George St, Sydney").first()
         assertEquals("George St" to "Sydney", street.name to street.detail)
+    }
+
+    // ---- walking steps ----
+
+    @Test
+    fun `the walk from the 379's stop to Bondi Beach has four steps`() {
+        val plan = map("trip-central-bondi-beach.json", CENTRAL, BONDI_BEACH)
+        val walk = plan.itineraries.map { it.legs.last() }.first { it.kind == LegKind.WALK && it.distanceM == 456 }
+        assertEquals(
+            listOf(
+                WalkStep(WalkTurn.STRAIGHT, meters = 17, seconds = 15, pathIndex = 0),
+                WalkStep(WalkTurn.LEFT, meters = 222, seconds = 199, pathIndex = 1),
+                WalkStep(WalkTurn.LEFT, street = "O'Brien Street", meters = 11, seconds = 10, pathIndex = 15),
+                WalkStep(WalkTurn.RIGHT, street = "Roscoe Street", meters = 202, seconds = 182, pathIndex = 16),
+            ),
+            walk.steps,
+        )
+        val points = pointCount(walk.path!!)
+        assertEquals(29, points)
+        assertTrue(walk.steps.all { it.pathIndex < points })
+    }
+
+    /** Points in an encoded polyline: every number ends in a character below 0x20 once 63 is taken off; two numbers a point. */
+    private fun pointCount(encoded: String): Int = encoded.count { it.code - 63 < 0x20 } / 2
+
+    @Test
+    fun `a change keeps its lift`() {
+        val plan = map("trip-parramatta-manly-wharf.json", PARRAMATTA, MANLY_WHARF)
+        val expected = listOf(
+            WalkStep(meters = 25, seconds = 22, pathIndex = 0),
+            WalkStep(kind = WalkStepKind.LIFT, level = WalkLevel.DOWN, seconds = 100, pathIndex = 3),
+            WalkStep(meters = 26, seconds = 23, pathIndex = 4),
+        )
+        val afterT1 = plan.itineraries.flatMap { it.legs.zipWithNext() }
+            .filter { (ride, walk) -> ride.routeName == "T1" && walk.kind == LegKind.WALK }
+            .map { it.second.steps }
+        assertTrue(expected in afterT1, afterT1.toString())
+    }
+
+    @Test
+    fun `rides never carry steps and a change without a path has none`() {
+        val legs = Files.list(live).use { files -> files.toList() }
+            .filter { it.fileName.toString().startsWith("trip-") && it.fileName.toString().endsWith(".json") }
+            .flatMap { file ->
+                val response = TfnswJson.decodeFromString(TripResponseDto.serializer(), Files.readString(file))
+                runCatching { TripMapper(timetable).map(response, JourneyEnds(CENTRAL, BONDI_BEACH), PlanTimeKind.DEPART_AT) }
+                    .getOrNull()?.itineraries.orEmpty().flatMap { it.legs }
+            }
+        assertTrue(legs.isNotEmpty())
+        assertTrue(legs.filter { it.kind == LegKind.RIDE }.all { it.steps.isEmpty() })
+        assertTrue(legs.filter { it.kind == LegKind.WALK && it.path == null }.all { it.steps.isEmpty() })
     }
 
     private companion object {

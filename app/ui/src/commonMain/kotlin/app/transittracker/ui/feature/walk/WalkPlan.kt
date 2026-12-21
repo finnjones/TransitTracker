@@ -43,6 +43,9 @@ data class WalkPlan(
     val crossings: List<Crossing>,
 )
 
+/** Metres before or after a lights line that a crossing may be and still be the lights' crossing. */
+private const val LIGHTS_SLACK = 10.0
+
 private val stopSeparators = listOf(" at ", " opp ", " before ", " after ", " near ")
 
 /** "Glenayr Ave at Hall St" -> "Glenayr Ave"; null when the name is not of that form. */
@@ -88,13 +91,26 @@ fun walkPlan(leg: ItineraryLeg, map: Basemap?): WalkPlan? {
     markSameStreet(named)
 
     val crossings = streets?.crossings(also = stopStreet(leg.to.name)).orEmpty()
+    // A crossing at the lights is said by the lights' line, not by a line of its own.
+    val unsaid = ArrayList<Crossing>()
+    val lit = HashSet<Int>()
+    for (c in crossings) {
+        val at = named.indexOfFirst {
+            it.kind == WalkLineKind.LIGHTS && c.distance >= it.startM - LIGHTS_SLACK && c.distance <= it.startM + it.meters + LIGHTS_SLACK
+        }
+        if (at < 0) {
+            unsaid += c
+        } else if (lit.add(at)) {
+            named[at] = named[at].copy(street = shortStreet(c.street))
+        }
+    }
     val lines = ArrayList<WalkLine>()
     var next = 0
     for (line in named) {
-        while (next < crossings.size && crossings[next].distance < line.startM) lines += crossLine(crossings[next++])
+        while (next < unsaid.size && unsaid[next].distance < line.startM) lines += crossLine(unsaid[next++])
         lines += line
     }
-    while (next < crossings.size) lines += crossLine(crossings[next++])
+    while (next < unsaid.size) lines += crossLine(unsaid[next++])
 
     val awayFrom = streets?.behindStart(not = named.first().street)?.let { shortStreet(it) }
     return WalkPlan(path, lines, meters, leg.durationS, leg.to.name, leg.to.position, awayFrom, crossings)
@@ -129,7 +145,7 @@ fun lineSentence(line: WalkLine, first: Boolean): String {
         WalkLineKind.ESCALATOR -> "Take the escalator" + line.level.word()
         WalkLineKind.LIFT -> "Take the lift" + line.level.word()
         WalkLineKind.RAMP -> "Take the ramp" + line.level.word()
-        WalkLineKind.LIGHTS -> "Cross at the lights"
+        WalkLineKind.LIGHTS -> if (line.street != null) "Cross ${line.street} at the lights" else "Cross at the lights"
         WalkLineKind.CROSS -> if (street != null) "Cross $street" else "Cross the street"
         WalkLineKind.PATH -> when {
             first -> if (street != null) "Walk along $street" else "Follow the path"
@@ -147,9 +163,9 @@ fun lineSentence(line: WalkLine, first: Boolean): String {
     }
 }
 
-/** The grey line under it: "Away from Campbell Pde" on the first line, else null. */
+/** The grey line under it: "Away from Campbell Pde" on the first line when it is a path, else null. */
 fun lineDetail(plan: WalkPlan, index: Int): String? =
-    if (index == 0) plan.awayFrom?.let { "Away from $it" } else null
+    if (index == 0 && plan.lines[0].kind == WalkLineKind.PATH) plan.awayFrom?.let { "Away from $it" } else null
 
 /** "Along Roscoe St, left into O'Brien St, then cross Glenayr Ave"; null when no line has a street. */
 fun walkSummary(plan: WalkPlan): String? {

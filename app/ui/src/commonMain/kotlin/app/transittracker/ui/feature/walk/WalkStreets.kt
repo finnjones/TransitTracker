@@ -180,7 +180,8 @@ class WalkStreets(map: Basemap, val path: MapPath) {
         }
         for ((key, dStart) in atStart) {
             if (dStart > bestDistance) continue
-            if ((atLater[key] ?: continue) <= dStart) continue
+            // Behind only if walking on takes the path clearly away from it (not along a street beside it).
+            if ((atLater[key] ?: continue) < dStart + BEHIND_MARGIN) continue
             best = names[key]
             bestDistance = dStart
         }
@@ -212,5 +213,6 @@ class WalkStreets(map: Basemap, val path: MapPath) {
         const val ONE_CROSSING = 40.0
         const val BEHIND_WITHIN = 40.0
         const val BEHIND_AFTER = 30.0
+        const val BEHIND_MARGIN = 10.0
     }
 }

@@ -81,6 +81,7 @@ class WalkPlanTest {
         assertEquals("Take the ramp up", lineSentence(line(WalkLineKind.RAMP, level = WalkLevel.UP), false))
         assertEquals("Take the ramp", lineSentence(line(WalkLineKind.RAMP), false))
         assertEquals("Cross at the lights", lineSentence(line(WalkLineKind.LIGHTS), false))
+        assertEquals("Cross Glenayr Ave at the lights", lineSentence(line(WalkLineKind.LIGHTS, "Glenayr Ave"), false))
         assertEquals("Cross Glenayr Ave", lineSentence(line(WalkLineKind.CROSS, "Glenayr Ave"), false))
         // A bend on the street already walked: the words without the street.
         assertEquals("Keep going", lineSentence(path(WalkTurn.STRAIGHT, "Roscoe St").copy(sameStreet = true), false))
@@ -129,6 +130,33 @@ class WalkPlanTest {
 
         val other = checkNotNull(walkPlan(leg(listOf(step(null, 280)), toName = "Hall St at Glenayr Ave"), gridMap))
         assertEquals(listOf(WalkLineKind.PATH), other.lines.map { it.kind })
+    }
+
+    @Test
+    fun aLightsCrossingIsSaidOnce() {
+        // Glenayr Avenue is 280 m along the path; the lights start 5 m before it.
+        val l = leg(
+            listOf(step("Roscoe Street", 275, 0), step(null, 6, pathIndex = 1, kind = WalkStepKind.LIGHTS)),
+            path = arrayOf(-20.0 to -8.0, -295.0 to -8.0, -301.0 to -8.0, -320.0 to -8.0),
+        )
+        val plan = checkNotNull(walkPlan(l, gridMap))
+        val sentences = plan.lines.mapIndexed { i, line -> lineSentence(line, i == 0) }
+        assertEquals(listOf("Cross Glenayr Ave at the lights"), sentences.filter { "Glenayr Ave" in it })
+        assertEquals(emptyList(), plan.lines.filter { it.kind == WalkLineKind.CROSS })
+        assertEquals("Along Roscoe St, then cross Glenayr Ave at the lights", walkSummary(plan))
+    }
+
+    @Test
+    fun awayFromIsSaidOnlyUnderAPathLine() {
+        val l = leg(
+            listOf(step(null, 5, 0, kind = WalkStepKind.STAIRS), step("Roscoe Street", 295, 1)),
+            path = arrayOf(-20.0 to -8.0, -25.0 to -8.0, -320.0 to -8.0),
+            toName = "Hall St at Glenayr Ave",
+        )
+        val plan = checkNotNull(walkPlan(l, gridMap))
+        assertEquals("Campbell Pde", plan.awayFrom)
+        assertEquals(WalkLineKind.STAIRS, plan.lines[0].kind)
+        assertNull(lineDetail(plan, 0))
     }
 
     @Test

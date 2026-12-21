@@ -67,6 +67,18 @@ class WalkStreetsTest {
     }
 
     @Test
+    fun aParallelLaneIsNotBehindYou() {
+        // A lane 30 m north of the path, running beside it (drifting a little further away).
+        val map = WalkTestMaps.basemap(
+            listOf(
+                Street("Roscoe Street", 'L', listOf(-400.0 to 0.0, 0.0 to 0.0)),
+                Street("Mitchell Lane", 'L', listOf(0.0 to -38.0, -400.0 to -42.0)),
+            ),
+        )
+        assertNull(WalkStreets(map, standardPath()).behindStart(not = "Roscoe Street"))
+    }
+
+    @Test
     fun noStreetsNoAnswers() {
         val water = WalkTestMaps.basemap(listOf(Street(null, 'W', listOf(0.0 to 0.0, 500.0 to 0.0, 500.0 to 500.0, 0.0 to 0.0))))
         val onWater = WalkStreets(water, standardPath())

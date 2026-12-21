@@ -1,11 +1,13 @@
 package app.transittracker.ui.feature.walk
 
 import app.transittracker.model.LatLng
+import app.transittracker.model.LegPoint
 import app.transittracker.ui.platform.FakePlatformServices
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /** OPEN IN MAPS: the link carries the stop's position and nothing of the phone's. */
 class WalkLinksTest {
@@ -47,6 +49,14 @@ class WalkLinksTest {
         openInMaps(plan, platform)
         assertEquals(listOf(walkingDirectionsUrl(plan.to, false)), platform.openedUrls)
         assertFalse(platform.openedUrls.single().contains("-33.0"))
+    }
+
+    @Test
+    fun onlyAWalkToAStopOpensInMaps() {
+        assertTrue(opensInMaps(WalkSamples.toStop))
+        // The last walk of a journey, to a saved place or WHERE I AM: no stop, no link.
+        val toAPlace = WalkSamples.toStop.copy(to = LegPoint("Home", LatLng(-33.89, 151.27), scheduledMs = 0))
+        assertFalse(opensInMaps(toAPlace))
     }
 
     @Test

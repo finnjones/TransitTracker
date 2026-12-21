@@ -196,7 +196,7 @@ fun JourneyContent(
                             val next = t.rides.getOrNull(t.connections.indexOf(step.connection) + 1)?.leg
                             ChangeRow(
                                 step.connection, walkRowExtras(plan, beforeFirstRide = false),
-                                { leg?.let { onWalk(Route.WalkSteps(it, step.connection.toLine, next?.routeColor)) } }, m,
+                                { leg?.let { onWalk(Route.WalkSteps(it, step.connection.toLine.ifEmpty { null }, next?.routeColor)) } }, m,
                             )
                         }
                         is Step.End -> EndRow(step.name, step.atMs, iconOf(route.to, places), "ARRIVE", first = false, m)
@@ -585,7 +585,7 @@ private fun ChangeRow(cn: Connection, extras: WalkRowExtras, onOpen: () -> Unit,
         minHeight = 42,
         sentence = head.lowercase().replaceFirstChar { it.uppercase() } + ", " + words.lowercase() +
             (extras.summary?.let { ". $it" } ?: ""),
-        modifier = if (extras.opens) modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onOpen) else modifier,
+        modifier = if (extras.opens) modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "See the walk", onClick = onOpen) else modifier,
         onClick = if (extras.opens) onOpen else null,
         onClickLabel = "See the walk",
     ) {

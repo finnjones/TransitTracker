@@ -55,7 +55,6 @@ import app.transittracker.ui.components.PixelIcons
 import app.transittracker.ui.components.pixelBorder
 import app.transittracker.ui.components.pixelFill
 import app.transittracker.ui.feature.map.TopDown.drawTurned
-import app.transittracker.ui.feature.walk.placeStreetLabels
 import app.transittracker.ui.format.badgeTextColor
 import app.transittracker.ui.sprites.blinkOn
 import app.transittracker.ui.sprites.frame
@@ -598,20 +597,24 @@ private fun DrawScope.drawLabels(
     val padX = 4 * dotPx
     val padY = 2.5f * dotPx
     val minorNames = cam.metresPerDot <= MINOR_LABEL_MAX_MPD
+    val bounds = Box(0f, 0f, size.width, size.height)
+    val gap = 3 * dotPx
     val requests = ArrayList<LabelRequest>()
     for (s in scene.stations) {
         if (s.minor && !minorNames) continue
         val l = labels[s.id] ?: continue
         val anchor = markers[s.id] ?: continue
         val (lw, lh) = labelSize(l, padX, padY, dotPx)
-        val sides = if (l.flag != null) listOf(LabelSide.BELOW, LabelSide.ABOVE, LabelSide.RIGHT, LabelSide.LEFT) else DEFAULT_SIDES
+        var sides = if (l.flag != null) listOf(LabelSide.BELOW, LabelSide.ABOVE, LabelSide.RIGHT, LabelSide.LEFT) else DEFAULT_SIDES
+        if (l.flag != null && s.flagAvoids.isNotEmpty()) {
+            val line = s.flagAvoids.map { p -> cam.toDots(p, w, h).let { it.x.toFloat() * dotPx to it.y.toFloat() * dotPx } }
+            sides = sidesClearOf(anchor, lw, lh, sides, gap, bounds, line, scene.lineWidthDots * dotPx / 2)
+        }
         requests += LabelRequest(s.id, anchor, lw, lh, s.priority, sides)
     }
-    val bounds = Box(0f, 0f, size.width, size.height)
     // Minor stops' notches sit inside the line: names may cover them.
     val minorIds = scene.stations.filter { it.minor }.map { it.id }.toSet()
     val blocking = markers.filterKeys { it !in minorIds }.values.toList()
-    val gap = 3 * dotPx
     // Your stops first, then the lines' route badges, then every other name in the room left.
     val (first, rest) = requests.partition { it.priority <= BADGE_AFTER_PRIORITY }
     val placedFirst = placeLabels(first, bounds, blocking, obstacles + vehicles.values, gap)
@@ -670,9 +673,9 @@ private fun DrawScope.drawStreetLabels(
     }
     val sizes = names.map { evenDots(it.size.width, STREET_PAD_X) to evenDots(it.size.height, STREET_PAD_Y) }
     val at: (MapPoint) -> Pair<Float, Float> = { p -> cam.toDots(p, w, h).let { it.ix * dotPx to it.iy * dotPx } }
-    val placed = placeStreetLabels(scene.streetLabels, sizes, at, taken, bounds)
-    for ((label, b) in placed) {
-        val text = names[scene.streetLabels.indexOfFirst { it === label }]
+    for (placed in placeStreetLabels(scene.streetLabels, sizes, at, taken, bounds)) {
+        val text = names[placed.index]
+        val b = placed.box
         val left = floor(b.left / dotPx) * dotPx
         val top = floor(b.top / dotPx) * dotPx
         drawRect(c.screen, Offset(left, top), Size(b.width, b.height))
@@ -743,7 +746,7 @@ private fun labelSize(l: MeasuredLabel, padX: Float, padY: Float, dotPx: Float):
     val detail = l.detail?.size
     val w = max(name.width, detail?.width ?: 0).toFloat()
     val h = name.height + (detail?.let { it.height + dotPx } ?: 0f)
-    return w to h.toFloat()
+    return w to h
 }
 
 private fun DrawScope.drawStationLabel(l: MeasuredLabel, b: Box, padX: Float, padY: Float, dotPx: Float, c: TtColors) {

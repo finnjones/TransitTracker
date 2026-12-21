@@ -110,6 +110,8 @@ data class SceneStation(
     val flag: String? = null,
     /** The flag's colour role ([ColorRole.CAUTION] for a tight change); null draws it in Text. */
     val flagRole: ColorRole? = null,
+    /** A line (points in order) the flag keeps off when another side fits: the walk's path, for the walk's stop. */
+    val flagAvoids: List<MapPoint> = emptyList(),
 )
 
 /** Names of [SceneStation.minor] stops are drawn only at this zoom (metres per dot) or closer. */

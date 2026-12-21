@@ -1,7 +1,5 @@
 package app.transittracker.ui.feature.walk
 
-import app.transittracker.ui.feature.map.Box
-import app.transittracker.ui.feature.map.LabelSide
 import app.transittracker.ui.feature.map.LineSegment
 import app.transittracker.ui.feature.map.MapBox
 import app.transittracker.ui.feature.map.MapPoint
@@ -10,7 +8,6 @@ import app.transittracker.ui.feature.map.SceneLine
 import app.transittracker.ui.feature.map.SceneStation
 import app.transittracker.ui.feature.map.SceneStreetLabel
 import app.transittracker.ui.feature.map.StationKind
-import app.transittracker.ui.feature.map.slideInside
 import app.transittracker.ui.format.DefaultLineColor
 import kotlin.math.hypot
 
@@ -39,6 +36,7 @@ fun walkScene(plan: WalkPlan, flag: String?, labels: Boolean): MapScene {
         kind = if (flag != null) StationKind.BOARD else StationKind.PLAIN,
         priority = 0,
         flag = flag,
+        flagAvoids = if (flag != null) path.points else emptyList(),
     )
     return MapScene(
         lines = listOf(line),
@@ -50,20 +48,29 @@ fun walkScene(plan: WalkPlan, flag: String?, labels: Boolean): MapScene {
     )
 }
 
-/** At most five, each street once: the lines' streets at the middle of their stretch, then the crossed streets 30 m along from the crossing. */
+/**
+ * At most five, each street once, in the order first walked: the lines' streets at the middle of
+ * their longest stretch, then the crossed streets 30 m along from the crossing.
+ */
 fun walkStreetLabels(plan: WalkPlan): List<SceneStreetLabel> {
     val path = plan.path
     val out = ArrayList<SceneStreetLabel>()
     fun add(name: String, point: MapPoint) {
         if (out.size < MAX_STREET_LABELS && out.none { it.name.equals(name, ignoreCase = true) }) out += SceneStreetLabel(name, point)
     }
-    // A line's stretch runs to where the next line (not a crossing) starts.
+    // A line's stretch runs to where the next line (not a crossing) starts. Each street's longest, by name ignoring case.
     val walked = plan.lines.filter { it.kind != WalkLineKind.CROSS }
+    val longest = LinkedHashMap<String, Triple<String, Double, Double>>()
     for ((i, line) in walked.withIndex()) {
+        // The lights' street is the one crossed there: it is labelled with the crossings, off the walk line.
+        if (line.kind == WalkLineKind.LIGHTS) continue
         val street = line.street ?: continue
         val end = walked.getOrNull(i + 1)?.startM ?: path.length
-        add(street, path.pointAt((line.startM + end) / 2))
+        val key = street.lowercase()
+        val best = longest[key]
+        if (best == null || end - line.startM > best.third - best.second) longest[key] = Triple(best?.first ?: street, line.startM, end)
     }
+    for ((street, from, to) in longest.values) add(street, path.pointAt((from + to) / 2))
     for (c in plan.crossings) add(shortStreet(c.street), alongCrossedStreet(plan, c))
     return out
 }
@@ -79,34 +86,4 @@ private fun alongCrossedStreet(plan: WalkPlan, c: Crossing): MapPoint {
     if (len == 0.0) return c.point
     // To the walker's left: south of a path heading west, east of one heading south.
     return MapPoint(c.point.x + dy / len * CROSSING_LABEL_M, c.point.y - dx / len * CROSSING_LABEL_M)
-}
-
-/**
- * Where each label goes, in order; a label left out is dropped. [sizes]: each label's width and height in px.
- * [taken]: boxes already used (station labels, badges). Uses `Box` and `slideInside` from LabelPlacement.kt.
- *
- * Each label is centred on its point; one that runs off [bounds] slides back in (by up to half
- * its size, so it still covers its point). It is dropped when it cannot, or when it then
- * overlaps a [taken] box or a label placed before it.
- */
-fun placeStreetLabels(
-    labels: List<SceneStreetLabel>,
-    sizes: List<Pair<Float, Float>>,
-    at: (MapPoint) -> Pair<Float, Float>,
-    taken: List<Box>,
-    bounds: Box,
-): List<Pair<SceneStreetLabel, Box>> {
-    val placed = ArrayList<Pair<SceneStreetLabel, Box>>()
-    // Across first, with no limit up or down; then up or down within the bounds.
-    val acrossOnly = Box(bounds.left, Float.NEGATIVE_INFINITY, bounds.right, Float.POSITIVE_INFINITY)
-    for ((i, label) in labels.withIndex()) {
-        val (w, h) = sizes.getOrNull(i) ?: continue
-        val (x, y) = at(label.point)
-        val centred = Box(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
-        val across = slideInside(centred, LabelSide.BELOW, acrossOnly) ?: continue
-        val b = slideInside(across, LabelSide.RIGHT, bounds) ?: continue
-        if (taken.any { it.overlaps(b) } || placed.any { it.second.overlaps(b) }) continue
-        placed += label to b
-    }
-    return placed
 }

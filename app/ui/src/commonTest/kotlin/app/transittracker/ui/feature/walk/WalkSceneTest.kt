@@ -2,11 +2,8 @@ package app.transittracker.ui.feature.walk
 
 import app.transittracker.model.WalkLevel
 import app.transittracker.model.WalkTurn
-import app.transittracker.ui.feature.map.Box
 import app.transittracker.ui.feature.map.MapPath
-import app.transittracker.ui.feature.map.MapPoint
 import app.transittracker.ui.feature.map.MapProjection
-import app.transittracker.ui.feature.map.SceneStreetLabel
 import app.transittracker.ui.feature.walk.WalkTestMaps.at
 import app.transittracker.ui.feature.walk.WalkTestMaps.standardPath
 import kotlin.test.Test
@@ -46,6 +43,8 @@ class WalkSceneTest {
         val stop = scene.stations.single()
         assertEquals(p.path.points.last(), stop.point)
         assertEquals("YOUR STOP", stop.flag)
+        // The flag keeps off the walk line where it can.
+        assertEquals(p.path.points, stop.flagAvoids)
         assertEquals(p.toName, stop.name)
 
         assertEquals(p.path.points.first(), scene.you)
@@ -63,6 +62,7 @@ class WalkSceneTest {
     fun noFlagNoLabels() {
         val scene = walkScene(plan(), flag = null, labels = false)
         assertNull(scene.stations.single().flag)
+        assertTrue(scene.stations.single().flagAvoids.isEmpty())
         assertTrue(scene.streetLabels.isEmpty())
     }
 
@@ -85,6 +85,22 @@ class WalkSceneTest {
     }
 
     @Test
+    fun aStreetIsLabelledAtTheMiddleOfItsLongestStretch() {
+        // Roscoe St 0-50 m, Hall St 50-100 m, then Roscoe St again (a bend) 100-300 m.
+        val p = plan(
+            lines = listOf(
+                line("Roscoe St", 0.0),
+                line("Hall St", 50.0),
+                line("Roscoe St", 100.0).copy(sameStreet = true),
+            ),
+        )
+        val labels = walkStreetLabels(p)
+        assertEquals(listOf("Roscoe St", "Hall St"), labels.map { it.name })
+        assertEquals(0.0, labels[0].point.distanceTo(p.path.pointAt(200.0)), 1e-6)
+        assertEquals(0.0, labels[1].point.distanceTo(p.path.pointAt(75.0)), 1e-6)
+    }
+
+    @Test
     fun crossedStreetsAreLabelled() {
         val crossingPoint = at(-300.0, -8.0)
         val p = plan(
@@ -100,61 +116,5 @@ class WalkSceneTest {
     fun aStreetBothWalkedAndCrossedIsLabelledOnce() {
         val p = plan(crossings = listOf(Crossing(280.0, "Roscoe Street", at(-300.0, -8.0))))
         assertEquals(listOf("Roscoe St"), walkStreetLabels(p).map { it.name })
-    }
-
-    // ---- placing
-
-    private val bounds = Box(0f, 0f, 300f, 200f)
-    private fun label(name: String) = SceneStreetLabel(name, MapPoint(0.0, 0.0))
-
-    /** Map points are screen pixels here. */
-    private val identity: (MapPoint) -> Pair<Float, Float> = { it.x.toFloat() to it.y.toFloat() }
-
-    @Test
-    fun aLabelWiderThanTheMapIsDropped() {
-        val l = SceneStreetLabel("A VERY LONG STREET NAME INDEED", MapPoint(150.0, 100.0))
-        assertTrue(placeStreetLabels(listOf(l), listOf(340f to 14f), identity, emptyList(), bounds).isEmpty())
-    }
-
-    @Test
-    fun aLabelOverTheEdgeSlidesIn() {
-        val l = SceneStreetLabel("ROSCOE ST", MapPoint(280.0, 100.0))
-        val placed = placeStreetLabels(listOf(l), listOf(100f to 14f), identity, emptyList(), bounds).single()
-        assertEquals(l, placed.first)
-        assertTrue(placed.second.inside(bounds))
-        assertEquals(100f, placed.second.width)
-    }
-
-    @Test
-    fun aLabelInACornerSlidesInBothWays() {
-        val l = SceneStreetLabel("ROSCOE ST", MapPoint(290.0, 5.0))
-        val placed = placeStreetLabels(listOf(l), listOf(100f to 14f), identity, emptyList(), bounds).single()
-        assertTrue(placed.second.inside(bounds))
-    }
-
-    @Test
-    fun aLabelCentredOnItsPoint() {
-        val l = SceneStreetLabel("ROSCOE ST", MapPoint(150.0, 100.0))
-        val b = placeStreetLabels(listOf(l), listOf(100f to 14f), identity, emptyList(), bounds).single().second
-        assertEquals(Box(100f, 93f, 200f, 107f), b)
-    }
-
-    @Test
-    fun overlappingLabelsKeepTheFirst() {
-        val a = SceneStreetLabel("ROSCOE ST", MapPoint(150.0, 100.0))
-        val b = SceneStreetLabel("HALL ST", MapPoint(150.0, 100.0))
-        val placed = placeStreetLabels(listOf(a, b), listOf(100f to 14f, 80f to 14f), identity, emptyList(), bounds)
-        assertEquals(listOf(a), placed.map { it.first })
-
-        val taken = listOf(Box(140f, 90f, 160f, 110f))
-        assertTrue(placeStreetLabels(listOf(a), listOf(100f to 14f), identity, taken, bounds).isEmpty())
-    }
-
-    @Test
-    fun aDroppedLabelLeavesRoomForTheNext() {
-        val wide = SceneStreetLabel("WIDE", MapPoint(150.0, 100.0))
-        val next = label("NEXT").copy(point = MapPoint(150.0, 100.0))
-        val placed = placeStreetLabels(listOf(wide, next), listOf(400f to 14f, 60f to 14f), identity, emptyList(), bounds)
-        assertEquals(listOf(next), placed.map { it.first })
     }
 }

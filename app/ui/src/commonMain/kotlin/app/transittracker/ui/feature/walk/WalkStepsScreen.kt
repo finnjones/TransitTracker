@@ -74,7 +74,7 @@ fun WalkStepsScreen(route: Route.WalkSteps) {
     val deps = LocalAppDeps.current
     WalkStepsPage(
         plan, route.line, route.lineColor, deps.clock, onBack = { nav.back() },
-        onOpenInMaps = { openInMaps(plan, deps.platform) },
+        onOpenInMaps = if (opensInMaps(route.leg)) ({ openInMaps(plan, deps.platform) }) else null,
     )
 }
 
@@ -86,10 +86,11 @@ fun openInMaps(plan: WalkPlan, platform: PlatformServices) {
 /** The map's height: 240 dp, giving up height as the text grows (design 3.7), never under 120 dp. */
 internal fun allStepsMapHeightDp(fontScale: Float): Int = (240f / fontScale).roundToInt().coerceAtLeast(120)
 
+/** [onOpenInMaps] null: no OPEN IN MAPS footer (the walk does not end at a stop). */
 @Composable
 fun WalkStepsPage(
     plan: WalkPlan, line: String?, lineColor: String?, clock: WallClock, onBack: () -> Unit,
-    onOpenInMaps: () -> Unit = {},
+    onOpenInMaps: (() -> Unit)? = null,
 ) {
     val c = TtTheme.colors
     val fontScale = LocalDensity.current.fontScale
@@ -130,13 +131,15 @@ fun WalkStepsPage(
         ) {
             itemsIndexed(plan.lines) { i, walkLine -> LineRow(plan, i, walkLine, Modifier.flapRow(2 + i)) }
         }
-        SolidDivider()
-        PixelButton(
-            onOpenInMaps,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            ButtonKind.SECONDARY,
-            contentDescription = "Open in maps",
-        ) { color -> PixelText("OPEN IN MAPS", style = TtTheme.type.label12Bold, color = color, textAlign = TextAlign.Center, maxLines = 1) }
+        if (onOpenInMaps != null) {
+            SolidDivider()
+            PixelButton(
+                onOpenInMaps,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                ButtonKind.SECONDARY,
+                contentDescription = "Open in maps",
+            ) { color -> PixelText("OPEN IN MAPS", style = TtTheme.type.label12Bold, color = color, textAlign = TextAlign.Center, maxLines = 1) }
+        }
     }
 }
 

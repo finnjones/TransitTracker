@@ -1,8 +1,15 @@
 package app.transittracker.ui.feature.walk
 
+import app.transittracker.model.ItineraryLeg
 import app.transittracker.model.LatLng
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+/**
+ * OPEN IN MAPS is offered only for a walk that ends at a stop. A journey's last walk ends at its
+ * destination, which can be a saved place or the phone's own position: that never goes in a link.
+ */
+fun opensInMaps(leg: ItineraryLeg): Boolean = leg.to.stopId != null
 
 /**
  * The link that opens Google Maps ([apple] false) or Apple Maps with walking directions to [to].

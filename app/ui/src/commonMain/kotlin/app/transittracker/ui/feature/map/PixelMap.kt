@@ -138,6 +138,7 @@ fun PixelMap(
     val streetNames = remember(scene.streetLabels, type, measurer) {
         scene.streetLabels.map { measurer.measure(it.name.uppercase(), type.label10, maxLines = 1) }
     }
+    val creditSize = remember(type, measurer) { measurer.measure(CREDIT, type.label10, maxLines = 1).size }
     val rasters = remember { RasterCache() }
     // The base map (water, roads, railways) loads once per process; the grid shows until then.
     val basemap by BasemapStore.state.collectAsState()
@@ -219,7 +220,13 @@ fun PixelMap(
             val youBox = scene.you?.let { cam.toDots(it, w, h) }?.let { p -> Box((p.ix - 8) * dotPx, (p.iy - 8) * dotPx, (p.ix + 8) * dotPx, (p.iy + 8) * dotPx) }
             val controlsBox = if (still) null else Box(size.width - controlsWidthPx, 0f, size.width, controlsHeightPx)
             val obstacles = listOfNotNull(controlsBox, youBox)
-            drawLabels(scene, cam, w, h, labels, badges, streetNames, markers, obstacles, captions, vehicleBoxes, dotPx, c)
+            // The OpenStreetMap credit: street names keep out from under it.
+            val creditBox = if (base == null) null else {
+                val bottom = size.height - (8.dp + bottomInsetDp).toPx()
+                val left = 8.dp.toPx()
+                Box(left, bottom - creditSize.height - 4.dp.toPx(), left + creditSize.width + 8.dp.toPx(), bottom)
+            }
+            drawLabels(scene, cam, w, h, labels, badges, streetNames, markers, obstacles, captions, vehicleBoxes, dotPx, c, listOfNotNull(creditBox))
         }
         if (!still) Column(
             Modifier.align(Alignment.TopEnd).padding(top = 16.dp + topInsetDp, end = 16.dp),
@@ -239,7 +246,7 @@ fun PixelMap(
             Box(
                 Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp + bottomInsetDp)
                     .pixelFill(c.screen.copy(alpha = 0.8f)).padding(horizontal = 4.dp, vertical = 2.dp),
-            ) { Label("© OPENSTREETMAP", color = c.textSecondary, size = LabelSize.L10) }
+            ) { Label(CREDIT, color = c.textSecondary, size = LabelSize.L10) }
         }
         if (scene.schematic) {
             Box(
@@ -565,6 +572,9 @@ private fun measureLabels(stations: List<SceneStation>, m: TextMeasurer, t: TtTy
         )
     }
 
+/** OpenStreetMap's credit (ODbL), on every map that draws the base map. */
+private const val CREDIT = "© OPENSTREETMAP"
+
 /** Labels with this priority or lower (your stops) are placed before the lines' badges. */
 private const val BADGE_AFTER_PRIORITY = 1
 
@@ -582,6 +592,8 @@ private fun DrawScope.drawLabels(
     vehicles: Map<String, Box>,
     dotPx: Float,
     c: TtColors,
+    /** Boxes only the street names keep off (the map's credit). */
+    streetObstacles: List<Box>,
 ) {
     val padX = 4 * dotPx
     val padY = 2.5f * dotPx
@@ -606,7 +618,7 @@ private fun DrawScope.drawLabels(
     val badgeBoxes = placeBadges(scene, cam, w, h, badges, bounds, blocking + placedFirst.values + obstacles + vehicles.values, dotPx)
     val placed = placedFirst + placeLabels(rest, bounds, blocking, obstacles + vehicles.values + placedFirst.values + badgeBoxes.values, gap)
     // Street names, over the lines and under the station labels, in the room the rest leave.
-    drawStreetLabels(scene, cam, w, h, streetNames, bounds, placed.values + badgeBoxes.values + blocking + obstacles + vehicles.values, dotPx, c)
+    drawStreetLabels(scene, cam, w, h, streetNames, bounds, placed.values + badgeBoxes.values + blocking + obstacles + vehicles.values + streetObstacles, dotPx, c)
     for ((id, b) in placed) {
         val l = labels[id] ?: continue
         drawStationLabel(l, b, padX, padY, dotPx, c)

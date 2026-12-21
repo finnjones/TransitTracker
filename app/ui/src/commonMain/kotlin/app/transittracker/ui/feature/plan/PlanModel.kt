@@ -147,6 +147,8 @@ data class Connection(
     val spareMs: Long,
     /** Either ride is cancelled. */
     val cancelled: Boolean,
+    /** The walk of the change, when it is exactly one walk leg. */
+    val walkLeg: ItineraryLeg? = null,
 ) {
     val margin: Margin get() = margin(spareMs, cancelled)
 
@@ -205,7 +207,13 @@ sealed interface Step {
     data class Start(val name: String, val atMs: Long) : Step
 
     /** A walk from the door to the first stop ([last] false) or from the last stop to the door. */
-    data class Walk(val seconds: Int, val meters: Int?, val last: Boolean) : Step
+    data class Walk(
+        val seconds: Int,
+        val meters: Int?,
+        val last: Boolean,
+        /** The walk leg, when the walk is exactly one leg. */
+        val leg: ItineraryLeg? = null,
+    ) : Step
 
     data class Board(val rideIndex: Int, val leg: ItineraryLeg, val times: RideTimes) : Step
 
@@ -265,7 +273,7 @@ fun journeyTimeline(
         val walk = legs.sumOf { it.durationS }
         val meters = legs.mapNotNull { it.distanceM }.takeIf { it.isNotEmpty() }?.sum()
         return Timeline(
-            steps = listOf(Step.Start(fromName, itinerary.departMs), Step.Walk(walk, meters, last = true), Step.End(toName, itinerary.arriveMs)),
+            steps = listOf(Step.Start(fromName, itinerary.departMs), Step.Walk(walk, meters, last = true, legs.singleOrNull()?.takeIf { it.kind == LegKind.WALK }), Step.End(toName, itinerary.arriveMs)),
             rides = emptyList(), connections = emptyList(),
             leaveMs = itinerary.departMs, arriveMs = itinerary.arriveMs,
             firstWalkSeconds = walk, lastWalkSeconds = 0, walkSeconds = totalWalk,
@@ -281,7 +289,7 @@ fun journeyTimeline(
     val arrive = rides.last().times.arriveMs + postS * 1000L
 
     val steps = mutableListOf<Step>(Step.Start(fromName, leave))
-    if (pre.isNotEmpty()) steps += Step.Walk(preS, pre.mapNotNull { it.distanceM }.takeIf { it.isNotEmpty() }?.sum(), last = false)
+    if (pre.isNotEmpty()) steps += Step.Walk(preS, pre.mapNotNull { it.distanceM }.takeIf { it.isNotEmpty() }?.sum(), last = false, pre.singleOrNull())
     val connections = mutableListOf<Connection>()
     for ((k, ride) in rides.withIndex()) {
         steps += Step.Board(k, ride.leg, ride.times)
@@ -301,12 +309,13 @@ fun journeyTimeline(
                 nextDepartMs = next.times.departMs,
                 spareMs = next.times.departMs - (ride.times.arriveMs + walkS * 1000L),
                 cancelled = ride.times.cancelled || next.times.cancelled,
+                walkLeg = walks.singleOrNull(),
             )
             connections += c
             steps += Step.Change(c)
         }
     }
-    if (post.isNotEmpty()) steps += Step.Walk(postS, post.mapNotNull { it.distanceM }.takeIf { it.isNotEmpty() }?.sum(), last = true)
+    if (post.isNotEmpty()) steps += Step.Walk(postS, post.mapNotNull { it.distanceM }.takeIf { it.isNotEmpty() }?.sum(), last = true, post.singleOrNull())
     steps += Step.End(toName, arrive)
     return Timeline(steps, rides, connections, leave, arrive, preS, postS, totalWalk)
 }

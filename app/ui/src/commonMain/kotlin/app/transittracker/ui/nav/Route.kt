@@ -1,6 +1,7 @@
 package app.transittracker.ui.nav
 
 import app.transittracker.model.Itinerary
+import app.transittracker.model.ItineraryLeg
 import app.transittracker.model.LatLng
 import app.transittracker.model.PlanEndpoint
 import app.transittracker.model.PlanTimeKind
@@ -138,6 +139,12 @@ sealed interface Route {
         val takeFrom: TakeFrom? = null,
     ) : Route {
         override val title get() = "Journey"
+    }
+
+    /** One walk of a journey, step by step. [line]: the ride it leads to ("379"), when there is one. */
+    @Serializable
+    data class WalkSteps(val leg: ItineraryLeg, val line: String? = null) : Route {
+        override val title get() = "The walk"
     }
 
     /** The saved places list (plan 5.7). */
